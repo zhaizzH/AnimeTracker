@@ -149,7 +149,6 @@ CLAUDE.md
 .codex
 docs/agents
 skills-lock.json
-docs/deploy
 .playwright-mcp
 .pi
 # 原型构建产物（scripts/prototype.vite.config.mts）
