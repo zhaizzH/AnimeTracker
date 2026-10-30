@@ -1,0 +1,4 @@
+{"file": "docs/deploy/部署方案.md", "reason": "旧机部署事实来源，本次新机适配的基线"}
+{"file": "docs/database/db-schema.sql", "reason": "建表唯一事实来源，20 张表 + ngram FULLTEXT"}
+{"file": ".trellis/spec/adr/0008-java-and-python-share-jwt-secret.md", "reason": "JWT_SECRET 双端一致是 AI 对话可用前提"}
+{"file": ".trellis/spec/adr/0003-separate-public-and-private-minio-buckets.md", "reason": "MinIO 桶策略与 /media 反代对应关系"}
