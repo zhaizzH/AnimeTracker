@@ -88,7 +88,7 @@ public class VerificationServiceImpl implements VerificationService {
         } catch (Exception e) {
             redisUtil.del(ClientRedisKeys.EMAIL + email);
             log.error("验证码邮件发送失败", e);
-            throw new BizException(ErrorType.INTERNAL_ERROR, "验证码发送失败，请稍后重试");
+            throw new BizException(ErrorType.SERVICE_UNAVAILABLE, "验证码发送失败，请稍后重试");
         }
     }
 
@@ -149,7 +149,7 @@ public class VerificationServiceImpl implements VerificationService {
         } catch (Exception e) {
             redisUtil.del(ClientRedisKeys.EMAIL_CHANGE + userId + ":" + newEmail);
             log.error("验证码邮件发送失败", e);
-            throw new BizException(ErrorType.INTERNAL_ERROR, "验证码发送失败，请稍后重试");
+            throw new BizException(ErrorType.SERVICE_UNAVAILABLE, "验证码发送失败，请稍后重试");
         }
     }
 
@@ -219,7 +219,7 @@ public class VerificationServiceImpl implements VerificationService {
         } catch (Exception e) {
             redisUtil.del(ClientRedisKeys.PASSWORD_RESET + email);
             log.error("验证码邮件发送失败", e);
-            throw new BizException(ErrorType.INTERNAL_ERROR, "验证码发送失败，请稍后重试");
+            throw new BizException(ErrorType.SERVICE_UNAVAILABLE, "验证码发送失败，请稍后重试");
         }
     }
 

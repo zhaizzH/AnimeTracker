@@ -68,6 +68,7 @@ export function AuthPage() {
   const [mode, setMode] = useState<Mode>('login');
   const [form, setForm] = useState({ username: '', email: '', password: '', confirm: '' });
   const [error, setError] = useState<string>();
+  const [emailConflict, setEmailConflict] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const isLogin = mode === 'login';
@@ -77,6 +78,7 @@ export function AuthPage() {
   const switchMode = (next: Mode) => {
     setMode(next);
     setError(undefined);
+    setEmailConflict(false);
   };
 
   const onSubmit = async (event: FormEvent) => {
@@ -88,6 +90,7 @@ export function AuthPage() {
     if (!isLogin && form.password !== form.confirm) return setError('两次输入的密码不一致');
     setBusy(true);
     setError(undefined);
+    setEmailConflict(false);
     try {
       if (isLogin) {
         const data = await authApi.login({ username: form.username, password: form.password });
@@ -101,7 +104,10 @@ export function AuthPage() {
         navigate('/verify-email?email=' + encodeURIComponent(form.email));
       }
     } catch (err) {
-      setError((err as Error).message);
+      const failure = err as Error & { status?: number; data?: { field?: string } };
+      setError(failure.message);
+      // 邮箱已被注册只可能是「上次注册没走完验证」，不是可换名解决的错误，给一条去重发验证码的出路
+      if (failure.status === 409 && failure.data?.field === 'email') setEmailConflict(true);
     } finally {
       setBusy(false);
     }
@@ -235,6 +241,17 @@ export function AuthPage() {
               <p className="text-sm text-destructive" role="alert">
                 {error}
               </p>
+            )}
+
+            {emailConflict && (
+              <Button
+                className="w-full"
+                type="button"
+                variant="outline"
+                onClick={() => navigate('/verify-email?email=' + encodeURIComponent(form.email))}
+              >
+                去输入验证码 / 重新发送
+              </Button>
             )}
 
             <Button className="w-full" type="submit" disabled={busy}>

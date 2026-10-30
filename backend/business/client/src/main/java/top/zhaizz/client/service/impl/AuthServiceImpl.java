@@ -2,6 +2,7 @@ package top.zhaizz.client.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import top.zhaizz.client.converter.UserConverter;
@@ -92,14 +93,23 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * 创建默认 USER 账户并发送邮箱验证码
+     * 先发送邮箱验证码，成功后再创建默认 USER 账户
+     * <p>
+     * 顺序刻意不能交换：先落库再发信时，发信失败会留下一条 email_verified=0 的占位账号，
+     * 用户重新注册会撞「邮箱已被注册」，而验证码又从未送达，该邮箱即被永久占用。
      * @param request 注册资料，密码仅以哈希持久化
-     * @throws BizException 用户名或邮箱已存在时返回 CONFLICT
+     * @throws BizException 用户名或邮箱已存在时返回 CONFLICT，验证码发送失败时返回 SERVICE_UNAVAILABLE
      */
     @Override
     public void register(RegisterDTO request) {
-        if (userMapper.existsByUsername(request.getUsername())) throw new BizException(ErrorType.CONFLICT, "用户名已存在");
-        if (userMapper.existsByEmail(request.getEmail())) throw new BizException(ErrorType.CONFLICT, "邮箱已被注册");
+        // data.field 告诉前端是哪个字段冲突：邮箱冲突可直接去验证码页重发，用户名冲突只能换名
+        if (userMapper.existsByUsername(request.getUsername())) {
+            throw new BizException(ErrorType.CONFLICT, "用户名已存在", Map.of("field", "username"));
+        }
+        if (userMapper.existsByEmail(request.getEmail())) {
+            throw new BizException(ErrorType.CONFLICT, "邮箱已被注册", Map.of("field", "email"));
+        }
+        verificationService.sendVerificationCode(request.getEmail());
         User user = new User();
         user.setUsername(request.getUsername());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
@@ -110,16 +120,31 @@ public class AuthServiceImpl implements AuthService {
         user.setEnabled(true);
         user.setCreatedAt(LocalDateTime.now(clock));
         user.setUpdatedAt(LocalDateTime.now(clock));
-        userMapper.insert(user);
-        verificationService.sendVerificationCode(request.getEmail());
+        try {
+            userMapper.insert(user);
+        } catch (DuplicateKeyException e) {
+            // 并发注册同一用户名或邮箱时唯一索引兜底，避免把数据库异常透传成 500
+            throw new BizException(ErrorType.CONFLICT, "用户名或邮箱已被注册", Map.of("field", "unknown"));
+        }
     }
 
     /**
-     * 重新发送邮箱验证凭据
+     * 重新发送邮箱验证凭据，先确认账户仍处于未验证状态
+     * <p>
+     * 这里会返回「邮箱未注册」，与 forgot-password 的防枚举策略不同：
+     * 调用方已结过注册流程，让它继续等一封不会到的邮件比暴露邮箱是否存在更糟。
      * @param email 验证邮件接收地址
+     * @throws BizException 邮箱未注册、已完成验证或发送失败
      */
     @Override
-    public void resendCode(String email) { verificationService.sendVerificationCode(email); }
+    public void resendCode(String email) {
+        User user = userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getEmail, email));
+        if (user == null) throw new BizException(ErrorType.NOT_FOUND, "该邮箱未注册，请先注册");
+        if (Boolean.TRUE.equals(user.getEmailVerified())) {
+            throw new BizException(ErrorType.CONFLICT, "邮箱已验证，请直接登录");
+        }
+        verificationService.sendVerificationCode(email);
+    }
 
     /**
      * 验证邮箱后签发该账户首次登录会话

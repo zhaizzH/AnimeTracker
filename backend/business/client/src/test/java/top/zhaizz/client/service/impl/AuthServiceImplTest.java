@@ -166,6 +166,56 @@ class AuthServiceImplTest {
         verifyNoInteractions(tokens, users);
     }
 
+    /** 注册先发验证码再落库：邮件发不出去时不能留下一个占住邮箱的未验证账号 */
+    @Test
+    void registerSendsCodeBeforeInsertingAccount() {
+        when(users.existsByUsername("alice")).thenReturn(false);
+        when(users.existsByEmail("alice@example.test")).thenReturn(false);
+        when(passwords.encode("password")).thenReturn("hash");
+        service.register(register());
+        var order = inOrder(verification, users);
+        order.verify(verification).sendVerificationCode("alice@example.test");
+        order.verify(users).insert(any(User.class));
+    }
+
+    /** 验证码发送失败时不得写入账号，邮箱保持可用 */
+    @Test
+    void registerAbortsBeforeInsertWhenMailFails() {
+        when(users.existsByUsername("alice")).thenReturn(false);
+        when(users.existsByEmail("alice@example.test")).thenReturn(false);
+        BizException unavailable = new BizException(ErrorType.SERVICE_UNAVAILABLE, "验证码发送失败，请稍后重试");
+        doThrow(unavailable).when(verification).sendVerificationCode("alice@example.test");
+        assertThatThrownBy(() -> service.register(register())).isSameAs(unavailable);
+        verify(users, never()).insert(any(User.class));
+    }
+
+    /** 尚未验证的邮箱可重发验证码 */
+    @Test
+    void resendCodeAllowedForUnverifiedAccount() {
+        User user = user(); user.setEmailVerified(false);
+        when(users.selectOne(any())).thenReturn(user);
+        service.resendCode("alice@example.test");
+        verify(verification).sendVerificationCode("alice@example.test");
+    }
+
+    /** 邮箱未注册时明确报错，避免用户等一封永远不会到的邮件 */
+    @Test
+    void resendCodeRejectsUnknownEmail() {
+        when(users.selectOne(any())).thenReturn(null);
+        BizException error = catchThrowableOfType(() -> service.resendCode("nobody@example.test"), BizException.class);
+        assertThat(error.getCode()).isEqualTo(ErrorType.NOT_FOUND.getCode());
+        verifyNoInteractions(verification);
+    }
+
+    /** 已验证邮箱不再发验证码 */
+    @Test
+    void resendCodeRejectsVerifiedEmail() {
+        when(users.selectOne(any())).thenReturn(user());
+        BizException error = catchThrowableOfType(() -> service.resendCode("alice@example.test"), BizException.class);
+        assertThat(error.getCode()).isEqualTo(ErrorType.CONFLICT.getCode());
+        verifyNoInteractions(verification);
+    }
+
     /**
      * 创建可登录账户
      * @return 已验证邮箱且未禁用的普通用户
@@ -174,6 +224,18 @@ class AuthServiceImplTest {
         User user = new User(); user.setId(7L); user.setUsername("alice"); user.setPassword("hash");
         user.setEmail("alice@example.test"); user.setRole("USER"); user.setEmailVerified(true); user.setEnabled(true);
         return user;
+    }
+
+    /**
+     * 创建注册请求
+     * @return 用户名、邮箱与密码齐全的注册输入
+     */
+    private static RegisterDTO register() {
+        RegisterDTO request = new RegisterDTO();
+        request.setUsername("alice");
+        request.setEmail("alice@example.test");
+        request.setPassword("password");
+        return request;
     }
 
     /**
