@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createRunSubscription } from './runSubscription';
 import { useAuthStore } from '../store/auth';
 import { SseAbortError, SseError } from '../sse';
 import { streamSseWithAuth } from '../auth/stream';
@@ -80,7 +81,9 @@ export function useAgentChat(
   const resolving = useRef(false);
   // 在途回放订阅的世代号：切会话时递增，旧订阅的迟到帧一律丢弃。
   const replaySeq = useRef(0);
-  useEffect(() => () => ab.current?.abort(), []);
+  // 订阅所有权：实时流、回放、切会话共用同一个判据（见 runSubscription）。
+  const sub = useMemo(() => createRunSubscription(), []);
+  useEffect(() => () => { sub.close(); ab.current?.abort(); }, [sub]);
   // api 为调用方内联对象，引用不稳定；用 ref 保持挂载期只跑一次 effect，与旧 client 行为一致。
   // ponytail: 若日后需要响应 api 变化，可去掉 ref。
   const apiRef = useRef(api);
@@ -245,6 +248,7 @@ export function useAgentChat(
     // 切会话先掐掉在途订阅：否则旧 run 的迟到帧会写进新会话的气泡。
     replaySeq.current += 1;
     const seq = replaySeq.current;
+    sub.close();
     ab.current?.abort();
     ab.current = null;
     runId.current = null;
@@ -325,11 +329,10 @@ export function useAgentChat(
     setRunFailed(false);
     setStreaming(true);
     runId.current = null;
-    const myAb = new AbortController();
-    ab.current = myAb;
+    const lease = sub.open();
     const { onEvent } = makeOnEvent(assistantId);
     try {
-      await streamSseWithAuth({ url: apiRef.current.streamUrl, body: apiRef.current.streamBody(text, sessionId || undefined), token, signal: ab.current.signal, onEvent });
+      await streamSseWithAuth({ url: apiRef.current.streamUrl, body: apiRef.current.streamBody(text, sessionId || undefined), token, signal: lease.signal, onEvent });
     } catch (err) {
       const rejected = asRunConflict(err);
       if (rejected) {
@@ -344,13 +347,13 @@ export function useAgentChat(
         setMessages((m) => m.map((x) => (x.id === assistantId && !x.content ? { ...x, content: notice } : x)));
       }
     }
-    // 只有当前请求仍是拥有者时才收尾：切到另一个有 running run 的会话时，回放已经接管
-    // ab.current / streaming / run_id，旧 send 的 finally 不能把它们清掉。
+    // 只有当前订阅仍是拥有者时才收尾：切到另一个有 running run 的会话时，回放已经接管
+    // streaming / run 身份，旧 send 的 finally 不能把它们清掉。
     finally {
-      if (ab.current === myAb) { runId.current = null; setStreaming(false); }
+      lease.ifCurrent(() => { runId.current = null; setStreaming(false); });
       void refreshSessions();
     }
-  }, [token, activeId, streaming, ready, refreshSessions, makeOnEvent]);
+  }, [token, activeId, streaming, ready, refreshSessions, makeOnEvent, sub]);
 
   // 顺序不能反：先 abort 会让后端把断连当掉线，run 继续烧 token。
   // run_id 未到达时只 abort——此时后端还没有 run 可停，排队/重试都没有意义。
@@ -360,8 +363,9 @@ export function useAgentChat(
       try { await apiRef.current.stopRun(id); }
       catch (err) { console.warn('[useAgentChat] 停 run 失败，仍断开本地连接', id, err); }
     }
+    sub.close();
     ab.current?.abort();
-  }, []);
+  }, [sub]);
   /**
    * 处理 409 选择：interrupt = 先停活跃 run，停成功才重发同一段文本；
    * wait / cancel 都不发请求。缺 active_run_id 时没有可停的 run，按取消处理。

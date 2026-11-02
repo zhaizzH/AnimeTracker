@@ -26,3 +26,11 @@ Blocked by: 01（模块与用例）
 
 - 不动 `replayRun` / `select`
 - 不删 `replaySeq`
+
+## 实施记录
+
+- `send` 用 `sub.open()` 的 `signal`，收尾改 `lease.ifCurrent(...)`；`ab.current = myAb` 与 `ab.current === myAb` 一起删除。
+- 顺带修掉原代码的 `signal: ab.current.signal`（先取共享 ref 再读它，而不是刚创建的控制器）。
+- `stop` 与卸载 effect 加 `sub.close()`：实时流已由 lease 拥有，只 abort `ab` 会停不掉。`ab` 仍保留给回放（04 收口）。
+- 变异验证：`lease.ifCurrent(...)` 换成无条件执行 → `replay.test.tsx`「旧 send 的 finally 不会清掉回放刚接管的 streaming 与 run_id」转红；已还原。
+- 门禁：shared 115 / client 72 / admin 82，typecheck 无错。
