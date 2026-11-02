@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>AnimeTracker 架构评审：可加深的模块</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose", flowchart: { curve: "basis" } });
+    </script>
+    <style>
+      .seam { stroke-dasharray: 4 4; }
+      .leak { stroke: #dc2626; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .cell { border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; padding: 6px 8px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+      .cell-leak { border-color: #dc2626; color: #b91c1c; background: #fef2f2; }
+      .cell-faded { background: #f1f5f9; color: #64748b; border-style: dashed; }
+      .line-same { background: #ecfdf5; border-left: 3px solid #10b981; }
+      .line-drift { background: #fffbeb; border-left: 3px solid #f59e0b; }
+      .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.6; }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-slate-900">
+    <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+      <header class="space-y-4">
+        <p class="text-xs uppercase tracking-[0.2em] text-slate-500">Architecture review</p>
+        <h1 class="font-serif text-4xl leading-tight">AnimeTracker：可以加深的模块</h1>
+        <p class="text-sm text-slate-600">2026-11-02 · 对照组：<span class="mono">backend/agent</span> 16.2 kLOC · <span class="mono">backend/business</span> 33 kLOC · <span class="mono">frontend</span> 12.3 kLOC（不含 ui 原语与测试）</p>
+        <div class="flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-600 border-t border-b border-slate-200 py-3">
+          <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 border border-slate-400 bg-white rounded-sm"></span>模块</span>
+          <span class="flex items-center gap-2"><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="#64748b" stroke-width="2" class="seam"/></svg>接缝</span>
+          <span class="flex items-center gap-2"><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="#dc2626" stroke-width="2"/></svg>泄漏</span>
+          <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 deep rounded-sm"></span>深模块</span>
+          <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 border border-dashed border-slate-400 bg-slate-100 rounded-sm"></span>只在注释里的契约</span>
+        </div>
+      </header>
+
+      <section id="candidates" class="space-y-14">
+
+        <!-- ============ 1 ============ -->
+        <article class="space-y-5">
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 class="font-serif text-2xl">1 · job 表有四个 owner，没有模块</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium">Strong</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">in-process</span>
+          </div>
+
+          <p class="mono text-xs text-slate-600 leading-relaxed">
+            backend/agent/jobs/indexer/repository.py:88-105 · jobs/indexer/search_repository.py:154-160 · jobs/backfill/repository.py:131 · jobs/importer/repository.py:699-812 · app/entities/ports.py:79-140
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-3">Before · 4 份手写状态机</p>
+              <div class="grid grid-cols-4 gap-2 text-center">
+                <div class="space-y-1">
+                  <p class="text-[10px] uppercase tracking-wider text-slate-500">indexer</p>
+                  <div class="cell">claim</div><div class="cell">reclaim</div><div class="cell">retry: NULL=终态</div>
+                </div>
+                <div class="space-y-1">
+                  <p class="text-[10px] uppercase tracking-wider text-slate-500">search</p>
+                  <div class="cell">claim</div><div class="cell">reclaim</div><div class="cell">retry: NULL=终态</div>
+                </div>
+                <div class="space-y-1">
+                  <p class="text-[10px] uppercase tracking-wider text-slate-500">backfill</p>
+                  <div class="cell">claim</div><div class="cell">reclaim</div><div class="cell border-amber-400 bg-amber-50 text-amber-800">retry: NULL=可领</div>
+                </div>
+                <div class="space-y-1">
+                  <p class="text-[10px] uppercase tracking-wider text-slate-500">importer</p>
+                  <div class="cell">写入 ×4</div><div class="cell cell-faded">hash 判重</div><div class="cell cell-faded">无 claim</div>
+                </div>
+              </div>
+              <p class="mt-3 text-[11px] text-amber-800">ADR 0009 写明三份谓词<b>故意不同</b>：backfill 用 <span class="mono">next_retry_at=NULL</span> 表示「解除暂停」。这不是缺陷。</p>
+            </div>
+
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-3">After · 一个 JobQueue，四个薄 adapter</p>
+              <div class="deep rounded-md p-3 text-white space-y-1">
+                <p class="text-[10px] uppercase tracking-[0.18em] text-slate-300">JobQueue · 6 行接口</p>
+                <p class="code text-slate-100">claim(type, n) → Lease[]<br/>Lease.complete() / .retry(after) / .abandon()</p>
+                <div class="pt-2 space-y-1">
+                  <div class="cell cell-faded">reclaim + backoff + attempts</div>
+                  <div class="cell cell-faded">ownership fencing</div>
+                  <div class="cell cell-faded">payload encode/decode</div>
+                </div>
+              </div>
+              <div class="mt-2 grid grid-cols-4 gap-1 text-center text-[10px] uppercase tracking-wider text-slate-500">
+                <div class="border border-dashed border-slate-300 rounded py-1">indexer</div>
+                <div class="border border-dashed border-slate-300 rounded py-1">search</div>
+                <div class="border border-dashed border-slate-300 rounded py-1">backfill</div>
+                <div class="border border-dashed border-slate-300 rounded py-1">importer</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">问题</p>
+              <p class="text-slate-700">29 条 <span class="mono text-xs">job</span> 表 SQL 分布在 4 个 repository；「租约过期回收」语句抄了 3 份（<span class="mono text-xs">LEASE_EXPIRED</span> 三处，只有错误文案不同）；claim 路径 4 条。三种谓词的差异是刻意的，但承载它的代码是重复的。</p>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">加深</p>
+              <p class="text-slate-700">把 <span class="mono text-xs">PENDING → CLAIMED → COMPLETED | FAILED(next_retry_at)</span> 收进一个模块，<b>三种可领谓词作为按 type 的显式策略参数</b>传进去；四个 worker 变成它的 adapter。</p>
+            </div>
+          </div>
+
+          <ul class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm text-slate-700 list-disc pl-5">
+            <li><strong>depth</strong>：6 行接口吃掉 29 条 SQL</li>
+            <li><strong>locality</strong>：改重试谓词只改一处，不再是 3 个字符串</li>
+            <li><strong>leverage</strong>：一个一致性测试钉住三份策略，ADR 0009 的陷阱不再靠注释传承</li>
+            <li><strong>seam</strong>：<span class="mono text-xs">entities/ports.py</span> 已写好的协议从摆设变成真接缝（当前 0 个 importer）</li>
+          </ul>
+
+          <p class="text-xs text-slate-500">删除测试：只删一个 claim → 复杂度只是搬家，另两份还在；删掉四个 claim 收进一个模块 → 复杂度集中。这个不对称就是信号。<br/>注意：本条<b>不要求</b>统一谓词——统一它们正是 ADR 0009 点名的「会造成无退避重试或暂停后永不恢复」。</p>
+        </article>
+
+        <!-- ============ 2 ============ -->
+        <article class="space-y-5 border-t border-slate-200 pt-12">
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 class="font-serif text-2xl">2 · useAgentChat 一个模块八件事，靠 8 个 ref 协调</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium">Strong</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">in-process</span>
+          </div>
+
+          <p class="mono text-xs text-slate-600 leading-relaxed">
+            frontend/packages/shared/src/hooks/useAgentChat.ts:75-91, 106-170, 173-192, 194-238, 240-273, 309-393
+          </p>
+
+          <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <pre class="mermaid">
+flowchart LR
+  subgraph S["一个模块 · 8 个 ref"]
+    direction TB
+    A[会话列表排序] --> R1[(sessionsRequest)]
+    H[历史加载] --> R2[(historyRequest)]
+    L[实时流 send] --> AB[(ab.current)]
+    P[回放 replayRun] --> AB
+    L --> RID[(runId)]
+    P --> RID
+    P --> SEQ[(replaySeq)]
+    K[409 状态机] --> RES[(resolving)]
+    N[notice 通道]
+    U[ui_action 分发] --> OUA[(onUiActionRef)]
+  end
+  AB -.两套所有权写法.- ID1[ab.current === myAb]
+  SEQ -.两套所有权写法.- ID2[seq === replaySeq.current]
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#b91c1c;
+  class AB,RID,SEQ,ID1,ID2 leak
+            </pre>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">问题</p>
+              <p class="text-slate-700">实时流与回放是两份订阅实现，共用 <span class="mono text-xs">ab / runId / streaming</span>，却用两种写法仲裁所有权（<span class="mono text-xs">ab.current === myAb</span> vs <span class="mono text-xs">seq === replaySeq.current</span>）。改 stop/replay 语义必须同时在两条路径上推理。</p>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">加深</p>
+              <p class="text-slate-700">抽一个私有的 <span class="mono text-xs">runSubscription</span>（接口只有 <span class="mono text-xs">start / stop / ownedBy</span>）独占 <span class="mono text-xs">ab / runId / streaming</span>；hook 只留会话、历史、notice、冲突。</p>
+            </div>
+          </div>
+
+          <div class="rounded-md bg-slate-100 p-3 text-xs text-slate-700">
+            <span class="font-medium">测试已经在分，模块没分。</span> 5 个测试文件按关注点命名（conflict / enabled / events / replay / stop，989 行），覆盖 8 件事里的 5 件；<span class="mono">replay.test.tsx</span>（322 行）一个人吞了历史排序 + 列表排序 + 重连三件事；notice 通道只在 <span class="mono">client/src/test/agent.notice.test.tsx</span> 被验，接缝上没有测试。测试的分区就是建议的接缝。
+          </div>
+
+          <ul class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm text-slate-700 list-disc pl-5">
+            <li><strong>depth</strong>：接口少 7 个 ref，行为不变</li>
+            <li><strong>locality</strong>：replay 与 stop 的改动落在同一处</li>
+            <li><strong>leverage</strong>：「至多一条订阅」从计数约定变成结构约束</li>
+            <li><strong>test surface</strong>：回放与实时共用一个可测接缝</li>
+          </ul>
+        </article>
+
+        <!-- ============ 3 ============ -->
+        <article class="space-y-5 border-t border-slate-200 pt-12">
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 class="font-serif text-2xl">3 · 409 冲突面板两端各抄一遍，已经漂移</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium">Strong</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">in-process</span>
+          </div>
+
+          <p class="mono text-xs text-slate-600 leading-relaxed">
+            frontend/client/src/components/AgentChat.tsx:92-98, 111-124, 158-176, 177-197 ↔ frontend/admin/src/pages/AgentChat.tsx:49-52, 61-74, 131-149, 141-158 · 契约类型 packages/shared/src/api/conflict.ts:2-9
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-3">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">client/components/AgentChat.tsx</p>
+              <div class="code">
+                <div class="line-same px-2">if (conflict && !conflict.error) setInput(conflict.text)</div>
+                <div class="line-same px-2">const interruptBlocked = conflict?.capabilities?.includes</div>
+                <div class="line-same px-2">&lt;span title={interruptBlocked ? '当前无法打断' : undefined}&gt;</div>
+                <div class="line-same px-2">停止并发送 / 等待 / 取消</div>
+                <div class="line-drift px-2">if (!ready || !input.trim() || streaming || !activeId)</div>
+                <div class="line-drift px-2">{message.role === 'assistant' && !message.content ? '思考中…'</div>
+              </div>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-3">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">admin/pages/AgentChat.tsx</p>
+              <div class="code">
+                <div class="line-same px-2">if (conflict && !conflict.error) setInput(conflict.text)</div>
+                <div class="line-same px-2">const interruptBlocked = conflict?.capabilities?.includes</div>
+                <div class="line-same px-2">&lt;span title={interruptBlocked ? '当前无法打断' : undefined}&gt;</div>
+                <div class="line-same px-2">停止并发送 / 等待 / 取消</div>
+                <div class="line-drift px-2">if (!input.trim() || streaming || conflict)</div>
+                <div class="line-drift px-2">&lt;ReactMarkdown&gt;{m.content}&lt;/ReactMarkdown&gt;</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">问题</p>
+              <p class="text-slate-700">≈53 行重复（占两端 27% / 31%），其中 18 行 JSX 逐字相同。重复已经产生分歧：admin 少了 <span class="mono text-xs">ready / activeId</span> 守卫，也少了「思考中…」占位。</p>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">加深</p>
+              <p class="text-slate-700">把冲突面板 + <span class="mono text-xs">submit / choose / 回填</span> 收进 <span class="mono text-xs">shared/components</span>。它渲染的是共享契约（<span class="mono text-xs">RunConflict / SendConflict</span>），不是装饰件 —— ADR 0021 留口子的那一类。</p>
+            </div>
+          </div>
+
+          <div class="rounded-md border-l-4 border-amber-400 bg-amber-50 p-3 text-xs text-amber-900">
+            ADR 0021 只禁止「因为两端相同就把 <span class="mono">ui/*</span> 原语上提」，明确留了「契约性视觉下沉 shared」。这条走的是后者。
+          </div>
+
+          <ul class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm text-slate-700 list-disc pl-5">
+            <li><strong>locality</strong>：409 语义只在一个地方改</li>
+            <li><strong>depth</strong>：调用方拿到一个元素，不再需要知道 <span class="mono text-xs">conflict.error</span> 的含义</li>
+            <li><strong>leverage</strong>：两端一起继承后续修复</li>
+            <li><strong>interface</strong>：两个前端已经证明这是同一条契约（18 行逐字）</li>
+          </ul>
+        </article>
+
+        <!-- ============ 4 ============ -->
+        <article class="space-y-5 border-t border-slate-200 pt-12">
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 class="font-serif text-2xl">4 · subject→profile 读模型两份，content_hash 不变式没人拥有</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium">Strong</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">in-process</span>
+          </div>
+
+          <p class="mono text-xs text-slate-600 leading-relaxed">
+            backend/agent/jobs/importer/repository.py:666-693 ↔ backend/agent/jobs/indexer/repository.py:121-169 · 校验点 jobs/indexer/main.py:169-190
+          </p>
+
+          <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <pre class="mermaid">
+flowchart LR
+  I[importer.repository<br/>_profile_source] --> H1[content_hash]
+  X[indexer.repository<br/>load_subject] --> H2[content_hash]
+  H1 --> V{indexer 校验<br/>hash 相等?}
+  H2 --> V
+  V -- 不等 --> Q[重新入队]
+  Q --> X
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#b91c1c;
+  class H1,H2,Q leak
+            </pre>
+            <p class="mt-2 text-[11px] text-rose-700">两份 48 行 GROUP_CONCAT 子查询逐字相同。任一侧漂移（加一个别名来源、改分隔符）就变成无限重入队，没有报错面。</p>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">问题</p>
+              <p class="text-slate-700">同一份读投影写了两遍，而「两边必须产出同一个 hash」这条不变式没有任何模块拥有；indexer 只用它做拒绝判据，所以坏了会表现为死循环而不是失败。</p>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">加深</p>
+              <p class="text-slate-700">一个 <span class="mono text-xs">SubjectProfileQuery</span> 拥有读投影并返回冻结记录；<span class="mono text-xs">type=2 AND nsfw=0</span> 从隐形分歧变成显式参数。</p>
+            </div>
+          </div>
+
+          <ul class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm text-slate-700 list-disc pl-5">
+            <li><strong>locality</strong>：hash 稳定性有一个 owner</li>
+            <li><strong>depth</strong>：调用方不再需要知道列清单与 <span class="mono text-xs">\n</span> 分隔符</li>
+            <li><strong>leverage</strong>：一个测试钉住投影；现在是两个测试各钉一半</li>
+          </ul>
+        </article>
+
+        <!-- ============ 5 ============ -->
+        <article class="space-y-5 border-t border-slate-200 pt-12">
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 class="font-serif text-2xl">5 · 浮层保持的顺序契约没有模块拥有</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium">Strong</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">in-process</span>
+          </div>
+
+          <p class="mono text-xs text-slate-600 leading-relaxed">
+            frontend/client/src/components/agentNavigation.ts:12-35 · 生产方 components/AgentChat.tsx:44-51 · 消费方 components/AIAssistantFloat.tsx:24-32
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-3">Before · 顺序是调用方的义务</p>
+              <div class="space-y-2">
+                <div class="cell">① markAgentNavigation()</div>
+                <div class="cell">② navigate(path)</div>
+                <div class="cell">③ showNavHint(label)</div>
+              </div>
+              <div class="mt-3 grid grid-cols-2 gap-2 text-[10px] uppercase tracking-wider text-slate-500">
+                <div class="border border-dashed border-slate-400 bg-slate-100 rounded py-1 text-center">agentNavigation<br/>模块级可变单例</div>
+                <div class="border border-dashed border-slate-400 bg-slate-100 rounded py-1 text-center">AIAssistantFloat<br/>location.key effect</div>
+              </div>
+              <p class="mt-3 text-[11px] text-rose-700">顺序写错 → 浮层先关再跳。只能靠真机冒烟发现。</p>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-3">After · 一个动词</p>
+              <div class="deep rounded-md p-4 text-white">
+                <p class="text-[10px] uppercase tracking-[0.18em] text-slate-300">agentNavigation</p>
+                <p class="code text-slate-100 mt-1">agentNavigate(path, label?)</p>
+                <div class="mt-3 space-y-1">
+                  <div class="cell cell-faded">mark</div>
+                  <div class="cell cell-faded">navigate</div>
+                  <div class="cell cell-faded">hint</div>
+                </div>
+              </div>
+              <p class="mt-3 text-[11px] text-emerald-700">顺序从调用方义务变成实现细节。</p>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">问题</p>
+              <p class="text-slate-700">「标记 → 跳转 → 提示，否则面板先关」这条不变式横跨三个文件、一个模块级可变 flag、一个 <span class="mono text-xs">location.key</span> effect；唯一的执行器是真机 CDP 冒烟测试。</p>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">加深</p>
+              <p class="text-slate-700">把三次调用收成一个具名操作，由 <span class="mono text-xs">agentNavigation</span> 拥有（它本来就持有 flag 和提示槽）。</p>
+            </div>
+          </div>
+
+          <ul class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm text-slate-700 list-disc pl-5">
+            <li><strong>locality</strong>：顺序改动不再跨三个文件</li>
+            <li><strong>depth</strong>：接口从三个动词变成一个</li>
+            <li><strong>leverage</strong>：新页面接导航时无法把顺序写错</li>
+          </ul>
+        </article>
+
+        <!-- ============ 6 ============ -->
+        <article class="space-y-5 border-t border-slate-200 pt-12">
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 class="font-serif text-2xl">6 · ChatRun 状态机装在带 8 个公开字段的 dataclass 里</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-medium">Worth exploring</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">in-process</span>
+          </div>
+
+          <p class="mono text-xs text-slate-600 leading-relaxed">
+            backend/agent/app/chat/runs.py:63-75, 200, 326, 346-354, 425, 441-443 · app/chat/streaming.py:164 · app/chat/service.py:66-84
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-3">Before · 5 个写点，2 个 END 生产者</p>
+              <table class="w-full text-[11px]">
+                <tbody class="code">
+                  <tr class="border-b"><td class="py-1 text-slate-500">runs.py:200</td><td>run.status = DONE</td></tr>
+                  <tr class="border-b bg-rose-50"><td class="py-1 text-slate-500">runs.py:346</td><td>run.status = FAILED</td></tr>
+                  <tr class="border-b bg-rose-50"><td class="py-1 text-slate-500">runs.py:349</td><td>run.status = CANCELLED</td></tr>
+                  <tr class="border-b bg-rose-50"><td class="py-1 text-slate-500">runs.py:354</td><td>run.status = DONE</td></tr>
+                  <tr class="border-b bg-rose-50"><td class="py-1 text-slate-500">runs.py:425</td><td>run.status = CANCELLED</td></tr>
+                  <tr class="border-b"><td class="py-1 text-slate-500">streaming.py:164</td><td>yield END</td></tr>
+                  <tr><td class="py-1 text-slate-500">runs.py:326</td><td class="line-drift px-1">丢弃 streaming 的 END</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-3">After · 一个状态机</p>
+              <div class="deep rounded-md p-3 text-white">
+                <p class="text-[10px] uppercase tracking-[0.18em] text-slate-300">RunLifecycle（私有）</p>
+                <p class="code text-slate-100 mt-1">absorb(event)<br/>seal(reason)<br/>finish()</p>
+              </div>
+              <p class="mt-2 text-[11px] text-slate-600">唯一写入者。转移表与「END 归 _finish」从注释变成代码。</p>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">问题</p>
+              <p class="text-slate-700"><span class="mono text-xs">ChatRun</span> 把 8 个可变字段当公开状态暴露，<span class="mono text-xs">run.status</span> 有 5 个写点；终态帧有两个生产者，其中一个把另一个的产物丢掉（<span class="mono text-xs">continue  # END 由 _finish 统一补</span>）。这条规则只存在于注释里。</p>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">加深</p>
+              <p class="text-slate-700">合法转移与终态帧归属移进一个私有生命周期对象，<span class="mono text-xs">streaming.py</span> 不再产出它不拥有的帧。</p>
+            </div>
+          </div>
+
+          <p class="text-xs text-slate-500">删除测试：删掉 <span class="mono">runs.py</span> → 缓冲、广播、落库回调会被 <span class="mono">service.py</span> 和 <span class="mono">streaming.py</span> 重新长出来。所以它已经是深模块；要动的是接口收窄，不是合并。</p>
+        </article>
+
+        <!-- ============ 7 ============ -->
+        <article class="space-y-5 border-t border-slate-200 pt-12">
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 class="font-serif text-2xl">7 · BusinessGateway 接口什么都没声明</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-medium">Worth exploring</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">ports &amp; adapters</span>
+          </div>
+
+          <p class="mono text-xs text-slate-600 leading-relaxed">
+            backend/agent/app/agent/ports.py:20-58（7 个方法全部返回 dict | list | None）· 信封重复解码 app/rag/authority.py:15-48、app/rag/entity_resolution.py:62-84、app/agent/client/actions/subject_resolution.py:298-308
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-3">Before · 接口高度 ≈ 实现高度</p>
+              <div class="flex items-end gap-6 h-40">
+                <div class="flex flex-col items-center gap-1">
+                  <div class="w-24 h-36 border-2 border-slate-400 bg-white rounded flex items-center justify-center text-[10px] uppercase tracking-wider text-slate-600 text-center px-1">7 methods<br/>all dict|list|None<br/>token 每次必传</div>
+                  <span class="text-[10px] text-slate-500">interface</span>
+                </div>
+                <div class="flex flex-col items-center gap-1">
+                  <div class="w-24 h-40 border border-slate-300 bg-slate-100 rounded flex items-center justify-center text-[10px] uppercase tracking-wider text-slate-600 text-center px-1">business_http.py<br/>141 行</div>
+                  <span class="text-[10px] text-slate-500">implementation</span>
+                </div>
+              </div>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-3">After · 信封归一处，token 绑定一次</p>
+              <div class="flex items-end gap-6 h-40">
+                <div class="flex flex-col items-center gap-1">
+                  <div class="w-24 h-10 border-2 border-slate-400 bg-white rounded flex items-center justify-center text-[10px] uppercase tracking-wider text-slate-600 text-center px-1">envelope.items()<br/>for_user(token)</div>
+                  <span class="text-[10px] text-slate-500">interface</span>
+                </div>
+                <div class="flex flex-col items-center gap-1">
+                  <div class="w-24 h-36 deep rounded flex items-center justify-center text-[10px] uppercase tracking-wider text-slate-200 text-center px-1">unwrap<br/>error map<br/>indexVersion</div>
+                  <span class="text-[10px] text-slate-500">implementation</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">问题</p>
+              <p class="text-slate-700">三个模块各自猜同一个 HTTP 信封的键名优先级（<span class="mono text-xs">items → candidates → content</span> vs <span class="mono text-xs">items → content → data</span> vs <span class="mono text-xs">content → 裸 list</span>）。<span class="mono text-xs">token</span> 作为每次调用的实参重复 8 次，同一次 run 里是常量。</p>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-1">加深</p>
+              <p class="text-slate-700">一个 <span class="mono text-xs">BusinessEnvelope</span> 拥有解包 + 错误映射 + <span class="mono text-xs">indexVersion</span> 提取；<span class="mono text-xs">for_user(token)</span> 把认证从每次调用移出接口。</p>
+            </div>
+          </div>
+
+          <ul class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm text-slate-700 list-disc pl-5">
+            <li><strong>locality</strong>：信封知识一处</li>
+            <li><strong>seam honesty</strong>：接口从「什么都返回」变成「返回已知形状」</li>
+            <li><strong>depth</strong>：调用方少传一个必然相同的参数</li>
+          </ul>
+        </article>
+
+        <!-- ============ 明确不做 ============ -->
+        <article class="space-y-4 border-t border-slate-200 pt-12">
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 class="font-serif text-2xl">明确不做 · 两端重复的 ui/* 原语</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-medium">Not recommended</span>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <div class="flex items-end gap-1 h-24 mb-2">
+              <div class="w-10 bg-slate-300 h-[64%] rounded-t" title="input 17"></div>
+              <div class="w-10 bg-slate-300 h-[41%] rounded-t" title="card 11"></div>
+              <div class="w-10 bg-slate-300 h-[30%] rounded-t" title="table 8"></div>
+              <div class="w-10 bg-slate-300 h-[22%] rounded-t" title="select 6"></div>
+              <div class="w-10 bg-slate-300 h-[19%] rounded-t" title="skeleton 5"></div>
+              <div class="w-10 bg-slate-300 h-[15%] rounded-t" title="alert-dialog 4"></div>
+              <div class="w-10 bg-slate-300 h-[15%] rounded-t" title="dropdown 4"></div>
+              <div class="w-10 bg-slate-300 h-[15%] rounded-t" title="input-group 4"></div>
+              <div class="w-10 bg-slate-300 h-[15%] rounded-t" title="textarea 4"></div>
+              <div class="w-8 bg-slate-200 h-[11%] rounded-t" title="其余各 1-3"></div>
+            </div>
+            <p class="text-xs text-slate-600">17 个 shadcn 原语逐字节相同，共 78 个 import 站点。看起来像该抽 shared，测下来不该。</p>
+          </div>
+          <ul class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm text-slate-700 list-disc pl-5">
+            <li>5 个原语在某一端已 0 引用（client 的 card / breadcrumb / radio-group / switch，admin 的 badge）——副本根本没在同步</li>
+            <li>ADR 0021 已裁决：不因「两端相同」就把 <span class="mono text-xs">ui/*</span> 上提</li>
+            <li>删除测试不通过：抽走省的是没人付的同步税，却把两个独立 app 的样式定制绑在一起</li>
+          </ul>
+        </article>
+
+      </section>
+
+      <section id="top-recommendation" class="border-t-2 border-slate-900 pt-8">
+        <p class="text-xs uppercase tracking-[0.2em] text-slate-500 mb-3">Top recommendation</p>
+        <a href="#candidates" class="block rounded-xl deep text-white p-6 hover:opacity-95 transition">
+          <p class="font-serif text-2xl">先做 #3：409 冲突面板下沉 shared</p>
+          <p class="mt-2 text-sm text-slate-200 max-w-3xl">唯一一条「已经坏掉」的候选：18 行 JSX 逐字重复、两端已经漂移（admin 少了 <span class="mono">ready/activeId</span> 守卫），而修复路径已被 ADR 0021 明确允许。改动半径 3 个文件 + 4 个测试文件，当天可闭环。</p>
+          <p class="mt-3 text-xs text-slate-400">下一块更大的：#2 useAgentChat 的内部接缝（外部接口被 <span class="mono">hook-guidelines.md</span> 固定，拆分不违规格）。<br/>#1 仍然最值钱（29 条 SQL → 6 行接口），但必须先把三种谓词作为策略参数设计出来，值得单独一个任务。</p>
+        </a>
+      </section>
+
+    </main>
+  </body>
+</html>
