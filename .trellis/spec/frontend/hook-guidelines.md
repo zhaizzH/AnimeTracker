@@ -22,6 +22,7 @@
 
 - 名称以 `use` 开头，返回稳定的领域动作与状态，不泄露底层 AbortController。
 - `useAgentChat` 负责会话、历史、SSE、停止和工具状态；client/admin 只提供不同 API 适配对象。
+- 订阅所有权只有一个判据：`RunSubscription` 的 `lease.isCurrent()`。实时流、回放、切会话都问同一个 lease；`runId` 由 lease 持有，`setRunId` 只对当前 lease 生效。新增订阅路径必须走这个模块，不要再引入「对象身份比较」或第二套世代号。
 - `useConflictPanel` 负责 409 冲突的规则层：`interruptBlocked` 推导、`canSubmit` 守卫、可选三选一、原文回填触发条件、`CONFLICT_COPY` 文案。它不渲染 DOM，面板外观与布局由各端自持（ADR 0021）。新增 409 行为先改这里，不要在某端页里补一份。
 - 长生命周期回调用 `useCallback`；外部传入但引用不稳定的适配对象可用 ref 保存最新值。
 - 异步竞态要有序列号或取消信号，参考 `historyRequest` 与 `AbortController`。

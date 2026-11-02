@@ -400,3 +400,39 @@ Session summary was not supplied.
 ### Status
 
 [OK] **Completed**
+
+---
+
+**Date**: 2026-11-02
+**Task**: 评审候选 #2 —— useAgentChat 订阅收进单一 lease
+**Branch**: `main`
+
+### Summary
+
+实时流与回放共用 `ab`/`runId`/`streaming` 却用两套所有权写法（`ab.current === myAb` 与 `seq === replaySeq.current`）。拆成四个 ticket 后收成一个判据 `lease.isCurrent()`，用户可见行为零变化。
+
+### Main Changes
+
+- 新增 `hooks/runSubscription.ts`（10 条纯函数用例）
+- `send` / `replayRun` / `select` / `stop` 全部改走 lease；`ab`、`replaySeq`、`runId` 三个 ref 删除
+- 顺带修掉 `signal: ab.current.signal`（读共享 ref 而非刚创建的控制器）
+- hook-guidelines 登记「订阅所有权只有一个判据」
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c2721a6` | feat(shared): RunSubscription 模块与用例 |
+| `7959460` | refactor(shared): send 订阅所有权换成 lease |
+| `ffa7423` | refactor(shared): replay 与 select 改用 lease |
+| `752b2e7` | refactor(shared): run 身份移入 lease，stop 读 lease |
+
+### Testing
+
+- [OK] shared 115 / client 72 / admin 82，typecheck、build 通过
+- [OK] 三次变异验证：`ifCurrent` 改成无条件、删帧级在位判断、`setRunId` 去掉 current 判断
+- [！] 变异暴露既有覆盖洞：迟到 `function_call` 帧注入工具栏无用例，已补
+
+### Status
+
+[OK] **Completed**
