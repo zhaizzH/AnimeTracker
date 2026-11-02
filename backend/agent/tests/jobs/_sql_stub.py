@@ -138,6 +138,11 @@ class StubSession:
         if missing:
             raise BindParamMissing(f"SQL 引用了未传入的绑定参数 {missing}：{sql}")
 
+    def add_response(self, pattern: str, result: StubResult) -> "StubSession":
+        """追加一条路由；后加的优先级更低（先匹配先返回）。"""
+        self._responses[pattern] = result
+        return self
+
     # ---------------------------------------------------------------- 便捷读
 
     def writes(self) -> list[tuple[str, dict]]:

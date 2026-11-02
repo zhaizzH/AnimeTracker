@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from app.entities.enums import EntityKind
 from app.rag.multi_profile import (
     CharacterProfileSource,
@@ -15,6 +13,7 @@ from app.rag.schemas import SubjectProfileSource
 from jobs.importer.normalize import CharacterSummary, PersonSummary, normalize_subject
 from jobs.importer.repository import ImportBundle, ImportRepository
 from jobs.importer.storage import CoverResult
+from tests.jobs._sql_stub import StubResult, StubSession
 
 
 class _StubProfileQuery:
@@ -36,67 +35,35 @@ class _StubProfileQuery:
         )
 
 
-@dataclass
-class _Result:
-    row: dict | None = None
-    rows: list[dict] | None = None
-
-    def mappings(self):
-        return self
-
-    def first(self):
-        return self.row
-
-    def all(self):
-        return self.rows or []
+EPISODE_ROW = {
+    "id": 1001,
+    "bangumi_ep_id": 10001,
+    "subject_id": 101,
+    "sort": 1,
+    "name": "Episode 1",
+    "name_cn": "第一话",
+    "description": "episode summary",
+    "airdate": "2024-01-01",
+    "subject_title": "Test Anime",
+}
 
 
-class _Session:
-    def __init__(self, existing: dict | None = None):
-        self.existing = existing
-        self.calls: list[tuple[str, dict]] = []
-
-    def execute(self, statement, values=None):
-        sql = str(statement)
-        params = values or {}
-        self.calls.append((sql, params))
-        if "SELECT id, content_hash, status FROM job" in sql:
-            return _Result(row=self.existing)
-        return _Result()
+def _Session(existing: dict | None = None):
+    """已存在行由 `existing` 给出；其余语句按写语句处理（rowcount=1）。"""
+    return StubSession(
+        default=StubResult(rowcount=1),
+        responses={
+            "SELECT id, content_hash, status FROM job": StubResult(
+                rows=[existing] if existing is not None else []
+            ),
+        },
+    )
 
 
-class _Transaction:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, traceback):
-        return False
-
-
-class _BundleSession(_Session):
-    def begin(self):
-        return _Transaction()
-
-    def execute(self, statement, values=None):
-        sql = str(statement)
-        if "FROM episode e JOIN subject s" in sql:
-            self.calls.append((sql, values or {}))
-            return _Result(
-                rows=[
-                    {
-                        "id": 1001,
-                        "bangumi_ep_id": 10001,
-                        "subject_id": 101,
-                        "sort": 1,
-                        "name": "Episode 1",
-                        "name_cn": "第一话",
-                        "description": "episode summary",
-                        "airdate": "2024-01-01",
-                        "subject_title": "Test Anime",
-                    }
-                ]
-            )
-        return super().execute(statement, values)
+def _BundleSession(existing: dict | None = None):
+    return _Session(existing).add_response(
+        "FROM episode e JOIN subject s", StubResult(rows=[EPISODE_ROW])
+    )
 
 
 def _profile():
