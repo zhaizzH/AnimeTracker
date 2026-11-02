@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createRunSubscription } from './runSubscription';
+import { createRunSubscription, type Lease } from './runSubscription';
 import { useAuthStore } from '../store/auth';
 import { SseAbortError, SseError } from '../sse';
 import { streamSseWithAuth } from '../auth/stream';
@@ -73,17 +73,14 @@ export function useAgentChat(
   const [streaming, setStreaming] = useState(false);
   const [ready, setReady] = useState(false);
   const [conflict, setConflict] = useState<SendConflict | null>(null);
-  const ab = useRef<AbortController | null>(null);
   // 当前 run 的身份，来自首帧 meta.run_id；用 ref 而非 state（首帧高频，无需重渲染）。
   const runId = useRef<string | null>(null);
   const historyRequest = useRef(0);
   // 冲突选择的同步锁：`setConflict(null)` 是异步 state，双击会两次读到旧 conflict。
   const resolving = useRef(false);
-  // 在途回放订阅的世代号：切会话时递增，旧订阅的迟到帧一律丢弃。
-  const replaySeq = useRef(0);
   // 订阅所有权：实时流、回放、切会话共用同一个判据（见 runSubscription）。
   const sub = useMemo(() => createRunSubscription(), []);
-  useEffect(() => () => { sub.close(); ab.current?.abort(); }, [sub]);
+  useEffect(() => () => sub.close(), [sub]);
   // api 为调用方内联对象，引用不稳定；用 ref 保持挂载期只跑一次 effect，与旧 client 行为一致。
   // ponytail: 若日后需要响应 api 变化，可去掉 ref。
   const apiRef = useRef(api);
@@ -194,14 +191,12 @@ export function useAgentChat(
   }, []);
 
   /** 订阅某 run 并从头回放；不阻塞 select（订阅可能活到 run 结束）。 */
-  const replayRun = useCallback(async (runIdNow: string, seq: number) => {
+  const replayRun = useCallback(async (runIdNow: string, lease: Lease) => {
     // 回放会重推全量事件：必须新开空气泡，复用 loadHistory 写的历史气泡会把正文拼两遍。
     const assistantId = nextId();
     setMessages((m) => [...m, { id: assistantId, role: 'assistant', content: '' }]);
     runId.current = runIdNow;
     setStreaming(true);
-    const ac = new AbortController();
-    ab.current = ac;
     // 游标是「已收到的事件帧数」，与文本长度、token 数无关。
     let frames = 0;
     const { ended, dispatch } = makeOnEvent(assistantId);
@@ -211,8 +206,8 @@ export function useAgentChat(
       // 最多续订一次：流正常结束却没收到 is_end，说明中间层掐断了回放。
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-          await streamSseWithAuth({ url: apiRef.current.runStreamUrl(runIdNow, frames), method: 'GET', token: tokenRef.current, signal: ac.signal, onEvent: (data) => {
-            if (seq !== replaySeq.current) return;
+          await streamSseWithAuth({ url: apiRef.current.runStreamUrl(runIdNow, frames), method: 'GET', token: tokenRef.current, signal: lease.signal, onEvent: (data) => {
+            if (!lease.isCurrent()) return;
             const ev = parseEvent(data);
             if (!ev) return;
             frames += 1;
@@ -223,20 +218,22 @@ export function useAgentChat(
         } catch (err) {
           if (err instanceof SseAbortError) {
             // 只收掉还没写进任何内容的空气泡；已有正文若被删，用户点停止会把答案抹掉。
-            if (seq === replaySeq.current) setMessages((m) => m.filter((x) => !(x.id === assistantId && !x.content)));
+            lease.ifCurrent(() => setMessages((m) => m.filter((x) => !(x.id === assistantId && !x.content))));
             return;
           }
           const unauthorized = err instanceof SseError && (err.status === 401 || err.status === 403);
-          if (seq === replaySeq.current) addNotice(unauthorized ? '(未认证或无权限，请重新登录)' : '(流式中断，请重试)');
+          lease.ifCurrent(() => addNotice(unauthorized ? '(未认证或无权限，请重新登录)' : '(流式中断，请重试)'));
           return;
         }
-        if (ac.signal.aborted || ended.current || truncated) return;
+        if (lease.signal.aborted || ended.current || truncated) return;
       }
     } finally {
-      // 世代号变了说明已经在别的会话里，别把它的 streaming 状态清掉。
-      if (seq === replaySeq.current) { runId.current = null; setStreaming(false); }
-      // 回放结束后该 run 已落库，会话列表的排序/标题要跟着更新（切走会话就不必再刷）。
-      if (seq === replaySeq.current) void refreshSessions();
+      // 不在位说明已经在别的会话里，别把它的 streaming 状态清掉；该 run 已落库，列表要跟着更新。
+      lease.ifCurrent(() => {
+        runId.current = null;
+        setStreaming(false);
+        void refreshSessions();
+      });
     }
   }, [makeOnEvent, addNotice, refreshSessions]);
 
@@ -246,13 +243,11 @@ export function useAgentChat(
     // 冲突面板属于上一个会话的发送尝试，切会话就作废。
     setConflict(null);
     // 切会话先掐掉在途订阅：否则旧 run 的迟到帧会写进新会话的气泡。
-    replaySeq.current += 1;
-    const seq = replaySeq.current;
+    // 新开一个 lease 作为本次选择的世代令牌，回放直接接手它。
     sub.close();
-    ab.current?.abort();
-    ab.current = null;
+    const lease = sub.open();
     runId.current = null;
-    // 旧订阅已掐掉；它的 finally 因世代号变化不会再清 streaming，这里负责收尾。
+    // 旧订阅已掐掉；它的 finally 因不在位不会再清 streaming，这里负责收尾。
     setStreaming(false);
     // 工具步骤属于上一条 run，跟着切会话一起清，否则会残留在新会话的工具栏。
     setTools([]);
@@ -261,20 +256,20 @@ export function useAgentChat(
     // 无 run 时后端 404，按「没有进行中的 run」处理；其它失败（401/500/网络）不能装作没有 run，
     // 否则用户会以为回答还在、其实回放根本没接上。
     const state = await apiRef.current.sessionRun(id).catch((err: unknown) => {
-      if ((err as { status?: number } | null)?.status !== 404 && seq === replaySeq.current) {
+      if ((err as { status?: number } | null)?.status !== 404 && lease.isCurrent()) {
         addNotice('(无法确认回答状态，请刷新)');
       }
       return null;
     });
-    if (seq !== replaySeq.current || !state) return;
+    if (!lease.isCurrent() || !state) return;
     if (state.status === 'failed') {
       // 进程重启后 running 会被懒收敛成 failed，后端不补写消息：历史里没有这条回答，只能靠提示告知。
-      setRunFailed(true);
+      lease.ifCurrent(() => setRunFailed(true));
       return;
     }
     if (state.status !== 'running' || !state.run_id) return;
 
-    void replayRun(state.run_id, seq);
+    void replayRun(state.run_id, lease);
   }, [loadHistory, replayRun]);
   const create = useCallback(async () => {
     setReady(false);
@@ -364,7 +359,6 @@ export function useAgentChat(
       catch (err) { console.warn('[useAgentChat] 停 run 失败，仍断开本地连接', id, err); }
     }
     sub.close();
-    ab.current?.abort();
   }, [sub]);
   /**
    * 处理 409 选择：interrupt = 先停活跃 run，停成功才重发同一段文本；

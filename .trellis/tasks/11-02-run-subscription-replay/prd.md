@@ -27,3 +27,10 @@ Blocked by: 02（send 已改完）
 
 - 不拆 `makeOnEvent`
 - 不动 `sessionsRequest` / `historyRequest`
+
+## 实施记录
+
+- `select` 改为「`sub.close()` + `sub.open()` 拿一个世代令牌」，该 lease 直接交给 `replayRun` 复用，不重复开订阅。
+- `replayRun` 去掉 `seq` 参数；每帧 `lease.isCurrent()`、收尾 `lease.ifCurrent(...)`；`ab` 与 `replaySeq` 两个 ref 删除，`stop`/卸载只剩 `sub.close()`。
+- **变异暴露了一个既有覆盖洞**：删掉帧级在位判断后，原有「旧 run 的帧不写进新会话」用例仍然绿——因为脏帧的 assistantId 已不在消息列表里，`setMessages` 变成空操作。补了一条「迟到 `function_call` 帧不得进入新会话工具栏」（工具 state 跨气泡共享），现在删掉判断即转红。旧实现用 `seq` 时同样存在这个洞。
+- 门禁：shared 115 / client 72 / admin 82，typecheck 无错。

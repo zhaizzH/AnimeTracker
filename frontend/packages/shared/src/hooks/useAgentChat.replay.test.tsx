@@ -40,6 +40,7 @@ const createApi = (runStatus?: { run_id: string; status: string }): AgentChatApi
 });
 
 const answer = (text: string) => JSON.stringify({ type: 'answer', content: { text } });
+const toolStart = (name: string) => JSON.stringify({ type: 'function_call', content: { name, state: 'start' } });
 const end = () => JSON.stringify({ content: {}, is_end: true });
 
 /** 挂载 hook，把 streamSse 每次订阅的 onEvent 收进数组，等回放订阅建立后返回。 */
@@ -217,6 +218,9 @@ describe('useAgentChat 刷新/切会话回放', () => {
     act(() => { fed[0](answer('旧 run 的脏帧')); });
     expect(result.current.messages.map((m) => m.content)).toEqual(['你好', '历史正文']);
     expect(result.current.streaming).toBe(false);
+    // 工具步骤是跨气泡共享的 state：迟到帧若不做在位判断，会把旧 run 的工具塞进新会话工具栏
+    act(() => { fed[0](toolStart('search_subjects')); });
+    expect(result.current.tools).toEqual([]);
   });
 
   it('回放中途主动停止会先 stopRun 再 abort', async () => {
