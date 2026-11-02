@@ -367,3 +367,34 @@ Session summary was not supplied.
 ### Status
 
 [OK] **Completed**
+
+---
+
+**Date**: 2026-11-02
+**Task**: 409 冲突规则下沉 shared（架构评审候选 #3）
+**Branch**: `main`
+
+### Summary
+
+架构评审选出五条候选，grill 六轮后只把 #3 收窄成「规则下沉、视觉各端自持」。评审原判「53 行重复」被修正：JSX 从未漂移，漂移在规则里（admin 少了 ready/activeId 守卫）。
+
+### Main Changes
+
+- 新增 `shared/hooks/useConflictPanel`：interruptBlocked、canSubmit、choose、回填触发条件、CONFLICT_COPY
+- 回填判据改成「null → 有值才算新一次尝试」，修掉点重试时覆盖用户输入的隐式行为
+- ADR 0021 补「纯逻辑件不受本条约束」；hook-guidelines 登记新 hook
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9a2ebfe` | refactor(shared): 409 冲突规则收进 useConflictPanel |
+
+### Testing
+
+- [OK] shared 105 / client 72 / admin 82 全绿；typecheck、build 通过
+- [OK] 变异验证两条：去掉 error 判据、canSubmit 去掉 !conflict，各自转红后已还原
+
+### Status
+
+[OK] **Completed**
