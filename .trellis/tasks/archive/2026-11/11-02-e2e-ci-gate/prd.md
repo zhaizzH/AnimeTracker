@@ -30,9 +30,12 @@
 ## Acceptance Criteria
 
 - [x] CI 里 `node scripts/e2e/nav-smoke.mjs` 真实执行并通过（job 日志能看到三处断言实际值）
-      —— 本地已模拟 CI 两步并绿；**runner 上的真实执行待推送后确认**
+      —— 2026-11-02 已观测：run 41372456966，`e2e-browser: completed/success`，
+      日志含 `pathname = /profile` / `#agent-float-panel 存在 = true` / `⚡ 已跳转到「个人中心」` / `合成请求 = 13 条`
 - [ ] 把 `AIAssistantFloat.tsx:20` 的 `consumeAgentNavigation()` 分支注释掉并推送 → CI 该 job **红**，
-      且日志含「浮层被关掉」（待推送）
+      且日志含「浮层被关掉」
+      —— **未观测**。本地已复现（脚本 exit 1 且文案含「浮层被关掉」），
+      「CI 里这个 job 会因此变红」属推理。按用户决定不再花时间观测，不当成「通过」。
 - [x] 把脚本改成断言必定失败（临时），失败日志里能看到页面 console 与合成请求清单——证明诊断信息确实落地
 - [x] 不开开关时，本地停掉 `:5173` 跑脚本 → 仍是 SKIP / exit 0
 - [x] 开关打开且服务未起 → exit 1

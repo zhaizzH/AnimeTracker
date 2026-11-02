@@ -362,7 +362,9 @@ Session summary was not supplied.
 
 ### Testing
 
-- [OK] 本地四态 + 模拟 CI 两步通过；runner 上待推送验证
+- [OK] 本地四态 + 模拟 CI 两步通过
+- [OK] 推送后已观测：run 41372456966，`e2e-browser: completed/success`，日志含三处断言实际值与 `PASS`
+- [未观测] 变异提交让 CI 变红（本地已复现脚本 exit 1，CI 侧属推理；用户决定不再花时间）
 
 ### Status
 
