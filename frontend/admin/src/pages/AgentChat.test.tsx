@@ -7,6 +7,7 @@ type ChatState = {
   messages: { id: string; role: 'user' | 'assistant'; content: string; thinking?: string }[];
   sessions: Record<string, unknown>[];
   activeId: string | null;
+  ready: boolean;
   streaming: boolean;
   conflict: { activeRunId: string | null; status: string | null; capabilities: string[] | null; text: string; error?: string } | null;
   notice: { text: string } | null;
@@ -25,17 +26,22 @@ const resolveConflict = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const toastWarning = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/toast', () => ({ toastWarning, toastError: vi.fn(), toastSuccess: vi.fn() }));
 
-vi.mock('@shared', () => ({
-  adminAgentApi: {
-    chatSessions: vi.fn(), chatCreateSession: vi.fn(), chatHistory: vi.fn(),
-    chatDeleteSession: vi.fn(), chatStreamBody: vi.fn(),
-  },
-  useAgentChat: () => ({ ...chatState.current, send, stop, select, create, remove, resolveConflict }),
-}));
+// 只换掉 useAgentChat 与 API 尽头：useConflictPanel 用真的——这条接缝要验的正是「规则真的连到了面板」。
+vi.mock('@shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@shared')>();
+  return {
+    ...actual,
+    adminAgentApi: {
+      chatSessions: vi.fn(), chatCreateSession: vi.fn(), chatHistory: vi.fn(),
+      chatDeleteSession: vi.fn(), chatStreamBody: vi.fn(),
+    },
+    useAgentChat: () => ({ ...chatState.current, send, stop, select, create, remove, resolveConflict }),
+  };
+});
 
 function renderChat(over: Partial<ChatState> = {}) {
   chatState.current = {
-    messages: [], sessions: [], activeId: null, streaming: false, conflict: null,
+    messages: [], sessions: [], activeId: 'session-1', ready: true, streaming: false, conflict: null,
     notice: null, runFailed: false, ...over,
   };
   return render(<AgentChat />);
@@ -148,22 +154,30 @@ describe('AgentChat', () => {
 
   it('冲突中选停止并发送后清空输入框，选等待/取消则保留原文', async () => {
     const u = userEvent.setup();
-    const view = renderChat({ conflict: CONFLICT });
+    renderChat({ conflict: CONFLICT });
+    const input = () => screen.getByLabelText('输入消息');
+    await waitFor(() => expect(input()).toHaveValue('被打断的问题'));
 
-    await u.click(screen.getByRole('button', { name: '停止并发送' }));
-    expect(resolveConflict).toHaveBeenLastCalledWith('interrupt');
-    await waitFor(() => expect(screen.getByLabelText('输入消息')).toHaveValue(''));
-
-    // hook 每次冲突都给新对象；同引用不会重跑回填 effect
-    chatState.current = { ...chatState.current!, conflict: { ...CONFLICT } };
-    view.rerender(<AgentChat />);
+    // 等待/取消：原文留在输入框（用户可能还要改）
     await u.click(screen.getByRole('button', { name: '等待' }));
     expect(resolveConflict).toHaveBeenLastCalledWith('wait');
-    expect(screen.getByLabelText('输入消息')).toHaveValue('被打断的问题');
+    expect(input()).toHaveValue('被打断的问题');
 
     await u.click(screen.getByRole('button', { name: '取消' }));
     expect(resolveConflict).toHaveBeenLastCalledWith('cancel');
-    expect(screen.getByLabelText('输入消息')).toHaveValue('被打断的问题');
+    expect(input()).toHaveValue('被打断的问题');
+
+    // 停止并发送：原文已重发，输入框清空
+    await u.click(screen.getByRole('button', { name: '停止并发送' }));
+    expect(resolveConflict).toHaveBeenLastCalledWith('interrupt');
+    await waitFor(() => expect(input()).toHaveValue(''));
+  });
+
+  it('没有会话时不发：避免静默新建会话', async () => {
+    const u = userEvent.setup();
+    renderChat({ activeId: null });
+    await u.type(screen.getByLabelText('输入消息'), 'hi');
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled();
   });
 
   it('capabilities 显式为 [] 时禁用「停止并发送」并说明原因', () => {

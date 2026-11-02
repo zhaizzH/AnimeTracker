@@ -22,6 +22,7 @@
 
 - 名称以 `use` 开头，返回稳定的领域动作与状态，不泄露底层 AbortController。
 - `useAgentChat` 负责会话、历史、SSE、停止和工具状态；client/admin 只提供不同 API 适配对象。
+- `useConflictPanel` 负责 409 冲突的规则层：`interruptBlocked` 推导、`canSubmit` 守卫、可选三选一、原文回填触发条件、`CONFLICT_COPY` 文案。它不渲染 DOM，面板外观与布局由各端自持（ADR 0021）。新增 409 行为先改这里，不要在某端页里补一份。
 - 长生命周期回调用 `useCallback`；外部传入但引用不稳定的适配对象可用 ref 保存最新值。
 - 异步竞态要有序列号或取消信号，参考 `historyRequest` 与 `AbortController`。
 - effect 卸载时停止流式请求；不要让卸载组件继续写状态。

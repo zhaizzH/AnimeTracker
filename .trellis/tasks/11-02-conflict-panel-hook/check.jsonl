@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/guides/review-bar.md", "reason": "审查判定：可见物必须观测、断言要能杀变异"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "门禁：test + typecheck + build"}

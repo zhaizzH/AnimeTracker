@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { adminAgentApi, useAgentChat, type ChatMsg } from '@shared';
+import { adminAgentApi, CONFLICT_COPY, useAgentChat, useConflictPanel, type ChatMsg } from '@shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toastWarning } from '@/lib/toast';
@@ -38,7 +38,7 @@ export default function AgentChat() {
     stopRun: adminAgentApi.chatStopRun,
     runStreamUrl: adminAgentApi.chatRunStreamUrl,
   };
-  const { messages, sessions, activeId, streaming, send, stop, select, create, remove, conflict, notice, runFailed, resolveConflict } = useAgentChat(api);
+  const { messages, sessions, activeId, ready, streaming, send, stop, select, create, remove, conflict, notice, runFailed, resolveConflict } = useAgentChat(api);
   const [input, setInput] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   // 一次性提示（流中断 / 内容过期 / 状态未知）弹 toast：它们是事件，不该写进会话历史。
@@ -46,31 +46,26 @@ export default function AgentChat() {
     if (notice) toastWarning(notice.text);
   }, [notice]);
 
-  // 409 时后端没接受这条消息（气泡已收回）：原文放回输入框，用户不会丢字。
-  // error 更新（停 run 失败/重试）不是新一次尝试，不能再回填，否则会覆盖用户正在编辑的内容。
-  useEffect(() => {
-    if (conflict && !conflict.error) setInput(conflict.text);
-  }, [conflict]);
-
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  // capabilities 缺失（null）是「不知道」，只有显式不含 interrupt 才禁用。
-  const interruptBlocked = conflict?.capabilities?.includes('interrupt') === false;
+  const onChoose = useCallback((choice: 'interrupt' | 'wait' | 'cancel') => void resolveConflict(choice), [resolveConflict]);
+  const clearInput = useCallback(() => setInput(''), []);
+  // 409 的三条规则（禁用判据 / 原文回填 / 守卫）都由 shared 拥有；本页只管接线与外观。
+  const { interruptBlocked, canSubmit, choose } = useConflictPanel({
+    conflict,
+    resolveConflict: onChoose,
+    canSend: ready && !!activeId && !streaming,
+    onRefill: setInput,
+    onClearInput: clearInput,
+  });
 
   const submit = () => {
-    if (!input.trim() || streaming || conflict) return;
+    if (!canSubmit(input.trim().length > 0)) return;
     send(input);
     setInput('');
-  };
-
-  // 停止并发送=原文已重发，清空输入框；等待/取消都保留原文（已由冲突 effect 回填）。
-  // 没有 activeRunId 或 capabilities 不含 interrupt 时该按钮是 disabled 的，所以这里不需要再判空。
-  const choose = (choice: 'interrupt' | 'wait' | 'cancel') => {
-    if (choice === 'interrupt') setInput('');
-    void resolveConflict(choice);
   };
 
   const renderItem = (m: ChatMsg) => (
@@ -129,20 +124,20 @@ export default function AgentChat() {
         </div>
         {conflict && (
           <div role="group" aria-label="会话已有回答在生成" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/50 p-2 text-sm">
-            <span className="text-muted-foreground">这个会话还有一条回答正在生成</span>
+            <span className="text-muted-foreground">{CONFLICT_COPY.title}</span>
             {/* title 必须挂在外层 span：disabled 的 button 在 Chrome/Safari 不派发 hover，提示看不到。 */}
-            <span title={interruptBlocked ? '当前无法打断' : undefined}>
+            <span title={interruptBlocked ? CONFLICT_COPY.interruptBlockedTitle : undefined}>
               <Button
                 type="button"
                 size="sm"
                 disabled={!conflict.activeRunId || interruptBlocked}
                 onClick={() => choose('interrupt')}
               >
-                停止并发送
+                {CONFLICT_COPY.interrupt}
               </Button>
             </span>
-            <Button type="button" size="sm" variant="outline" onClick={() => choose('wait')}>等待</Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => choose('cancel')}>取消</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => choose('wait')}>{CONFLICT_COPY.wait}</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => choose('cancel')}>{CONFLICT_COPY.cancel}</Button>
             {conflict.error && <p role="alert" className="basis-full text-destructive">{conflict.error}</p>}
           </div>
         )}
@@ -153,7 +148,7 @@ export default function AgentChat() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
-            disabled={streaming}
+            disabled={!ready || !activeId || streaming}
           />
           <Button
             variant={streaming ? 'destructive' : 'default'}

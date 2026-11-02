@@ -20,6 +20,7 @@
 以**性质**而非「是否视觉」划界：
 
 - **契约性视觉下沉 shared**：承载跨应用共享的**领域契约展示**的组件放 `packages/shared/src/components`（如 `SubjectCard` 渲染两端共用的 Subject 呈现）。判断标准是它表达的是**领域契约**，两端必须一致。
+- **纯逻辑件（无视觉）不受本条约束**：不渲染 DOM、不依赖任一端 `ui/*` 原语或全局样式的共享单元（如 `hooks/useConflictPanel` 的 409 规则）放 `packages/shared/src/hooks`。判据是「两端必须一致的行为规则」，与视觉归属无关——两端外观可以不同，规则不能。
 - **装饰件与 `ui` 原语层各端自持**：`components/ui/*`（shadcn 派生原语）以及纯装饰件（`auth-divider`、`floating-paths`、`empty`、`input-group`）**各端各持一份，允许逐字节重复，不上提 shared**。
 
 ## 备选方案
@@ -43,4 +44,5 @@
 **约束**
 
 - 不因「两端相同」就把装饰件或 `ui/*` 原语上提 shared；上提必须能说明它承载的是跨端领域契约。
+- 纯逻辑件下沉后，各端不得再保留同一规则的副本（含重复的注释、守卫与文案）；文案属于契约面，可随 hook 导出。
 - 新增 shared 组件前先确认它不依赖单一应用的路由、全局 CSS 或专属运行时（`SubjectCard` 对 `react-router-dom` 的依赖是已知边界债务）。

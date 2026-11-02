@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/adr/0021-shared-contract-visuals-vs-app-local-decorations.md", "reason": "决定哪些视觉件可进 shared，逻辑件边界"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "hook 规范与 409 冲突契约"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端门禁命令与测试约定"}
+{"file": ".trellis/spec/guides/review-bar.md", "reason": "文案与可见物的验收判据"}
