@@ -113,6 +113,33 @@ class TestLeasedStatusWord:
         assert "'CLAIMED'" in session.writes()[0][0]
 
 
+class TestReclaimRetryStatus:
+    """租约过期回收后回落到哪个状态，三种 type 历史上就不一致，必须显式钉住。"""
+
+    def _reclaim_params(self, session, repo_call):
+        repo_call()
+        sql, params = next((s, p) for s, p in session.calls if "LEASE_EXPIRED" in s)
+        assert "status=CASE" in sql and ":reclaim_status" in sql
+        return params
+
+    def test_rag_index_reclaims_to_failed(self):
+        session = _Session()
+        params = self._reclaim_params(
+            session, lambda: IndexJobRepository(session, now=lambda: _NOW).claim_batch("v1", 5)
+        )
+        assert params["reclaim_status"] == "FAILED"
+
+    def test_search_index_reclaims_to_pending(self):
+        session = _Session()
+        params = self._reclaim_params(
+            session,
+            lambda: SearchIndexJobRepositoryImpl(session, now=lambda: _NOW).claim_batch(
+                5, index_version="v1"
+            ),
+        )
+        assert params["reclaim_status"] == "PENDING"
+
+
 class TestEntityDetailKeepsNullClaimable:
     """ADR 0009 点名的刻意差异：backfill 用 `next_retry_at=NULL` 表示「解除暂停、立即可领」。"""
 

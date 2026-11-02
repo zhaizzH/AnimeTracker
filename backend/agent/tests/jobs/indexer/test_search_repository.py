@@ -174,9 +174,9 @@ class TestClaimBatch:
             },
         ]
         session = _FakeSession(responses={
-            "SELECT id, entity_kind": _FakeMappingResult(rows),
-            "UPDATE job SET status=CASE": _FakeResult(0),
-            "UPDATE job SET status='CLAIMED'": _FakeResult(1),
+            "next_retry_at <= :now": _FakeMappingResult(rows),
+            "LEASE_EXPIRED": _FakeResult(0),
+            "status=:claimed_status": _FakeResult(1),
         })
         repo = _make_repo(session=session)
         jobs = repo.claim_batch(5, index_version="v2026-09")
@@ -188,7 +188,7 @@ class TestClaimBatch:
 
     def test_empty_batch_returns_empty(self):
         session = _FakeSession(responses={
-            "SELECT id, entity_kind": _FakeMappingResult([]),
+            "next_retry_at <= :now": _FakeMappingResult([]),
         })
         repo = _make_repo(session=session)
         jobs = repo.claim_batch(5, index_version="v2026-09")
@@ -200,7 +200,7 @@ class TestClaimBatch:
 
     def test_batch_capped_at_10(self):
         session = _FakeSession(responses={
-            "SELECT id, entity_kind": _FakeMappingResult([]),
+            "next_retry_at <= :now": _FakeMappingResult([]),
         })
         repo = _make_repo(session=session)
         repo.claim_batch(100, index_version="v2026-09")
@@ -228,26 +228,25 @@ class TestMarkFailed:
     def test_sets_failed_with_retry(self):
         session = _FakeSession(responses={
             "SELECT attempts": _FakeMappingResult([{"attempts": 2}]),
-            "UPDATE job SET status=:status": _FakeResult(1),
+            "status='FAILED'": _FakeResult(1),
         })
         repo = _make_repo(session=session)
         result = repo.mark_failed(1, error_code="EMBEDDING_ERROR", error_message="rate limited")
         assert result is True
-        update_calls = [(sql, p) for sql, p in session.calls if "UPDATE" in sql and "status=:status" in sql]
-        assert update_calls[0][1]["status"] == "FAILED"
+        update_calls = [(sql, p) for sql, p in session.calls if "UPDATE" in sql and "status='FAILED'" in sql]
         assert update_calls[0][1]["retry_at"] is not None
 
     def test_abandoned_after_max_attempts(self):
         session = _FakeSession(responses={
             "SELECT attempts": _FakeMappingResult([{"attempts": MAX_ATTEMPTS}]),
-            "UPDATE job SET status=:status": _FakeResult(1),
+            "status=:exhausted": _FakeResult(1),
         })
         repo = _make_repo(session=session)
         result = repo.mark_failed(1, error_code="FATAL", error_message="unrecoverable")
         assert result is True
-        update_calls = [(sql, p) for sql, p in session.calls if "UPDATE" in sql and "status=:status" in sql]
-        assert update_calls[0][1]["status"] == "ABANDONED"
-        assert update_calls[0][1]["retry_at"] is None
+        update_calls = [(sql, p) for sql, p in session.calls if "UPDATE" in sql and "status=:exhausted" in sql]
+        assert update_calls[0][1]["exhausted"] == "ABANDONED"
+        assert "retry_at" not in update_calls[0][1]
 
     def test_returns_false_when_not_claimed(self):
         session = _FakeSession(responses={
@@ -277,8 +276,8 @@ class TestTombstoneBatch:
             },
         ]
         session = _FakeSession(responses={
-            "SELECT id, entity_kind": _FakeMappingResult(rows),
-            "UPDATE job SET status='CLAIMED'": _FakeResult(1),
+            "status='TOMBSTONE' ORDER BY": _FakeMappingResult(rows),
+            "status=:claimed_status": _FakeResult(1),
         })
         repo = _make_repo(session=session)
         jobs = repo.tombstone_batch("v2026-09")
@@ -297,34 +296,34 @@ class TestTypeScopeIsolation:
     def test_claim_predicate_is_scoped(self):
         session = _FakeSession()
         _make_repo(session=session).claim_batch(10, index_version="v1")
-        sql = next(s for s, _ in session.calls if "FOR UPDATE SKIP LOCKED" in s)
-        assert "type='SEARCH_INDEX'" in sql
+        sql, params = next((s, p) for s, p in session.calls if "FOR UPDATE SKIP LOCKED" in s)
+        assert params["job_type"] == "SEARCH_INDEX"
 
     def test_lease_recovery_is_scoped(self):
         session = _FakeSession()
         _make_repo(session=session).claim_batch(10, index_version="v1")
-        sql = next(s for s, _ in session.calls if "LEASE_EXPIRED" in s)
-        assert "type='SEARCH_INDEX'" in sql
+        sql, params = next((s, p) for s, p in session.calls if "LEASE_EXPIRED" in s)
+        assert params["job_type"] == "SEARCH_INDEX"
 
     def test_pending_count_is_scoped(self):
         session = _FakeSession()
         _make_repo(session=session).pending_count("v1")
-        sql = next(s for s, _ in session.calls if "COUNT(*)" in s)
-        assert "type='SEARCH_INDEX'" in sql
+        sql, params = next((s, p) for s, p in session.calls if "COUNT(*)" in s)
+        assert params["job_type"] == "SEARCH_INDEX"
 
     def test_tombstone_batch_is_scoped(self):
         session = _FakeSession()
         _make_repo(session=session).tombstone_batch("v1", 10)
-        sql = next(s for s, _ in session.calls if "FOR UPDATE SKIP LOCKED" in s)
-        assert "type='SEARCH_INDEX'" in sql
+        sql, params = next((s, p) for s, p in session.calls if "FOR UPDATE SKIP LOCKED" in s)
+        assert params["job_type"] == "SEARCH_INDEX"
 
     def test_enqueue_lookup_is_scoped(self):
         session = _FakeSession()
         _make_repo(session=session).enqueue(
             EntityKind.PERSON, 42, "v1", "a" * 64,
         )
-        sql = next(s for s, _ in session.calls if "SELECT id, content_hash, status" in s)
-        assert "type='SEARCH_INDEX'" in sql
+        sql, params = next((s, p) for s, p in session.calls if "SELECT id, content_hash, status" in s)
+        assert params["job_type"] == "SEARCH_INDEX"
 
 
 class TestSanitizeMessage:

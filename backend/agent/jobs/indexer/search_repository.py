@@ -7,12 +7,14 @@ type='SEARCH_INDEX'；embedding 元组与 profile_version 存 payload_json。
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 import os
 import re
 from typing import Any, Callable
 
 from sqlalchemy import text
+
+from jobs.queue import JobQueue, policy_for
 
 from app.entities.enums import EntityKind, JobStatus
 from jobs.job_payload import decode as _decode_payload, encode as _encode_payload
@@ -56,6 +58,9 @@ class SearchIndexJobRepositoryImpl:
         self._session = session
         self._now = now
         self._lease_session_factory = lease_session_factory
+        # job 状态机只有一份（jobs/queue.py）；本类只做搜索索引特有的投影。
+        self._queue = JobQueue(session, now=now)
+        self._policy = policy_for("SEARCH_INDEX")
 
     def enqueue(
         self,
@@ -73,7 +78,6 @@ class SearchIndexJobRepositoryImpl:
             raise ValueError("index_version 不能为空")
         if not content_hash:
             raise ValueError("content_hash 不能为空")
-        now = _datetime_seconds(self._now())
         payload = _encode_payload({
             "embedding_provider": "dashscope",
             "embedding_model": embedding_model,
@@ -81,45 +85,15 @@ class SearchIndexJobRepositoryImpl:
             "profile_version": profile_version,
         })
         with self._session.begin():
-            existing = self._session.execute(
-                text(
-                    "SELECT id, content_hash, status FROM job "
-                    "WHERE type='SEARCH_INDEX' AND entity_kind=:kind AND entity_id=:entity_id AND index_version=:version"
-                ),
-                {"kind": str(entity_kind), "entity_id": entity_id, "version": index_version},
-            ).mappings().first()
-
-            if existing is not None:
-                if str(existing["content_hash"]) == content_hash and str(existing["status"]) == "COMPLETED":
-                    return JobStatus.COMPLETED
-                if str(existing["content_hash"]) == content_hash and str(existing["status"]) in ("PENDING", "CLAIMED"):
-                    return JobStatus.PENDING
-                # hash 变化：重新入队
-                self._session.execute(
-                    text(
-                        "UPDATE job SET content_hash=:hash, payload_json=:payload, "
-                        "status='PENDING', attempts=0, last_error_code=NULL, last_error_message=NULL, "
-                        "next_retry_at=NULL, claimed_at=NULL, finished_at=NULL, updated_at=:now "
-                        "WHERE id=:id"
-                    ),
-                    {"id": int(existing["id"]), "hash": content_hash, "payload": payload, "now": now},
-                )
-                return JobStatus.PENDING
-
-            self._session.execute(
-                text(
-                    "INSERT INTO job "
-                    "(type, entity_kind, entity_id, index_version, content_hash, payload_json, "
-                    "status, attempts, max_attempts, created_at, updated_at) "
-                    "VALUES ('SEARCH_INDEX', :kind, :entity_id, :version, :hash, :payload, "
-                    "'PENDING', 0, :max_attempts, :now, :now)"
-                ),
-                {
-                    "kind": str(entity_kind), "entity_id": entity_id, "version": index_version,
-                    "hash": content_hash, "payload": payload, "max_attempts": MAX_ATTEMPTS, "now": now,
-                },
+            result = self._queue.enqueue(
+                self._policy,
+                entity_kind=str(entity_kind),
+                entity_id=entity_id,
+                index_version=index_version,
+                content_hash=content_hash,
+                payload=payload,
             )
-            return JobStatus.PENDING
+        return JobStatus.COMPLETED if result == "COMPLETED" else JobStatus.PENDING
 
     def claim_batch(
         self, batch_size: int, *, index_version: str, lease_seconds: int | None = None
@@ -127,68 +101,19 @@ class SearchIndexJobRepositoryImpl:
         """认领一批待索引任务，处理过期 lease 恢复。"""
         if batch_size < 1:
             return []
-        capped = min(batch_size, 10)
-        lease_sec = lease_seconds or DEFAULT_LEASE_SECONDS
-        now = _datetime_seconds(self._now())
+        scope = {"index_version": index_version}
         with self._session.begin():
-            # 回收过期 lease
-            self._session.execute(
-                text(
-                    "UPDATE job SET "
-                    "status=CASE WHEN attempts >= max_attempts THEN 'FAILED' ELSE 'PENDING' END, "
-                    "last_error_code='LEASE_EXPIRED', "
-                    "last_error_message='search index worker lease expired', "
-                    "next_retry_at=CASE WHEN attempts >= max_attempts THEN NULL ELSE :now END, "
-                    "updated_at=:now "
-                    "WHERE type='SEARCH_INDEX' AND index_version=:version AND status='CLAIMED' "
-                    "AND updated_at <= :lease_before"
-                ),
-                {
-                    "now": now,
-                    "version": index_version,
-                    "lease_before": now - timedelta(seconds=lease_sec),
-                },
-            )
-            rows = self._session.execute(
-                text(
-                    # next_retry_at IS NULL 的 FAILED 行是终态，不可再领（见 repository.py 同款谓词）。
-                    "SELECT id, entity_kind, entity_id, index_version, content_hash, payload_json, attempts "
-                    "FROM job WHERE type='SEARCH_INDEX' AND index_version=:version AND "
-                    "(status='PENDING' OR (status='FAILED' AND attempts < max_attempts "
-                    "AND next_retry_at <= :now)) "
-                    "ORDER BY id LIMIT :limit FOR UPDATE SKIP LOCKED"
-                ),
-                {"version": index_version, "now": now, "limit": capped},
-            ).mappings().all()
-
-            jobs: list[ClaimedJob] = []
-            for row in rows:
-                job_id = int(row["id"])
-                attempts = int(row["attempts"]) + 1
-                self._session.execute(
-                    text(
-                        "UPDATE job SET status='CLAIMED', attempts=:attempts, "
-                        "claimed_at=:now, next_retry_at=NULL, updated_at=:now WHERE id=:id"
-                    ),
-                    {"id": job_id, "attempts": attempts, "now": now},
-                )
-                jobs.append(_claimed_job(row, attempts, now))
-        return jobs
+            self._queue.reclaim_expired(self._policy, scope=scope, lease_seconds=lease_seconds)
+            rows = self._queue.claim(self._policy, limit=batch_size, scope=scope)
+        return [
+            _claimed_job(claimed.row, claimed.attempts, claimed.lease_updated_at or self._now())
+            for claimed in rows
+        ]
 
     def mark_completed(self, job_id: int, *, claimed_at: datetime | None = None) -> bool:
-        """标记索引完成，并校验 lease 所有权（兼容旧调用方）。"""
-        now = _datetime_seconds(self._now())
+        """标记索引完成。`claimed_at=None` 是旧调用方语义：只按状态围栏。"""
         with self._session.begin():
-            result = self._session.execute(
-                text(
-                    "UPDATE job SET status='COMPLETED', finished_at=:now, "
-                    "last_error_code=NULL, last_error_message=NULL, updated_at=:now "
-                    "WHERE id=:id AND status='CLAIMED' "
-                    "AND (:claimed_at IS NULL OR claimed_at=:claimed_at)"
-                ),
-                {"id": job_id, "now": now, "claimed_at": claimed_at},
-            )
-        return _updated(result)
+            return self._queue.lease(self._policy, job_id=job_id, lease_updated_at=claimed_at).complete()
 
     def mark_failed(
         self,
@@ -200,89 +125,31 @@ class SearchIndexJobRepositoryImpl:
         claimed_at: datetime | None = None,
     ) -> bool:
         """标记失败并设置退避重试；超过最大次数则 ABANDONED。"""
-        now = _datetime_seconds(self._now())
         with self._session.begin():
-            row = self._session.execute(
-                text("SELECT attempts, max_attempts FROM job WHERE id=:id AND status='CLAIMED'"),
-                {"id": job_id},
-            ).mappings().first()
-            if row is None:
+            attempts_left = self._queue.attempts_of(self._policy, job_id)
+            if attempts_left is None:
                 return False
-            attempts = int(row["attempts"])
-            if attempts >= int(row.get("max_attempts", MAX_ATTEMPTS)):
-                status, next_retry = "ABANDONED", None
-            else:
-                status = "FAILED"
-                next_retry = now + timedelta(seconds=retry_seconds or min(3600, 2**attempts * 30))
-            result = self._session.execute(
-                text(
-                    "UPDATE job SET status=:status, last_error_code=:code, "
-                    "last_error_message=:message, next_retry_at=:retry_at, updated_at=:now "
-                    "WHERE id=:id AND status='CLAIMED' "
-                    "AND (:claimed_at IS NULL OR claimed_at=:claimed_at)"
-                ),
-                {
-                    "id": job_id, "status": status,
-                    "code": error_code[:64], "message": _sanitize_message(error_message)[:512],
-                    "retry_at": next_retry, "now": now, "claimed_at": claimed_at,
-                },
+            attempts, max_attempts = attempts_left
+            return self._queue.lease(self._policy, job_id=job_id, lease_updated_at=claimed_at).retry(
+                attempts=attempts,
+                code=error_code[:64],
+                message=_sanitize_message(error_message)[:512],
+                retry_seconds=retry_seconds or None,
+                max_attempts=max_attempts,
             )
-        return _updated(result)
 
     def mark_tombstone(self, entity_kind: EntityKind, entity_id: int, index_version: str) -> None:
         """实体被删除时产生 tombstone 工作，消费者据此从索引中移除。"""
-        now = _datetime_seconds(self._now())
         with self._session.begin():
-            self._session.execute(
-                text(
-                    "INSERT INTO job "
-                    "(type, entity_kind, entity_id, index_version, content_hash, payload_json, "
-                    "status, attempts, max_attempts, created_at, updated_at) "
-                    "VALUES ('SEARCH_INDEX', :kind, :entity_id, :version, '', '{}', "
-                    "'TOMBSTONE', 0, :max_attempts, :now, :now) "
-                    "ON DUPLICATE KEY UPDATE status='TOMBSTONE', content_hash='', "
-                    "updated_at=:now, last_error_code=NULL, last_error_message=NULL"
-                ),
-                {
-                    "kind": str(entity_kind), "entity_id": entity_id,
-                    "version": index_version, "max_attempts": MAX_ATTEMPTS, "now": now,
-                },
-            )
-
-    def upsert_search_document(self, job: ClaimedJob, document: Any, *, source_active: bool = True) -> None:
-        """为该实体写入可重建的 MySQL 词法投影。"""
-        now = _datetime_seconds(self._now())
-        profile = document.profile
-        aliases = "\n".join(document.aliases)
-        lexical_text = "\n".join((profile.text, document.summary, aliases))
-        with self._session.begin():
-            self._session.execute(
-                text(
-                    "INSERT INTO search_document "
-                    "(entity_kind, entity_id, index_version, profile_version, title, aliases, lexical_text, "
-                    "content_hash, source_active, source_fetched_at, created_at, updated_at) "
-                    "VALUES (:kind, :entity_id, :index_version, :profile_version, :title, :aliases, :lexical_text, "
-                    ":content_hash, :source_active, :now, :now, :now) "
-                    "ON DUPLICATE KEY UPDATE profile_version=VALUES(profile_version), title=VALUES(title), "
-                    "aliases=VALUES(aliases), lexical_text=VALUES(lexical_text), content_hash=VALUES(content_hash), "
-                    "source_active=VALUES(source_active), source_fetched_at=VALUES(source_fetched_at), updated_at=VALUES(updated_at)"
-                ),
-                {
-                    "kind": job.entity_kind.value,
-                    "entity_id": job.entity_id,
-                    "index_version": job.index_version,
-                    "profile_version": profile.schema_version,
-                    "title": str(document.name)[:255],
-                    "aliases": aliases,
-                    "lexical_text": lexical_text,
-                    "content_hash": job.content_hash,
-                    "source_active": 1 if source_active else 0,
-                    "now": now,
-                },
+            self._queue.tombstone(
+                self._policy,
+                entity_kind=str(entity_kind),
+                entity_id=entity_id,
+                index_version=index_version,
             )
 
     def deactivate_search_document(self, job: ClaimedJob) -> None:
-        now = _datetime_seconds(self._now())
+        now = self._now().replace(microsecond=0)
         with self._session.begin():
             self._session.execute(
                 text(
@@ -295,42 +162,20 @@ class SearchIndexJobRepositoryImpl:
     def pending_count(self, index_version: str) -> int:
         """返回指定版本的待处理任务数量。"""
         with self._session.begin():
-            row = self._session.execute(
-                text(
-                    "SELECT COUNT(*) AS cnt FROM job "
-                    "WHERE type='SEARCH_INDEX' AND index_version=:version AND status IN ('PENDING', 'FAILED')"
-                ),
-                {"version": index_version},
-            ).mappings().first()
-        return int(row["cnt"]) if row else 0
+            return self._queue.count_pending(self._policy, scope={"index_version": index_version})
 
     def tombstone_batch(self, index_version: str, limit: int = 10) -> list[ClaimedJob]:
         """认领 tombstone 任务用于从索引中删除文档。"""
         if limit < 1:
             return []
-        now = _datetime_seconds(self._now())
         with self._session.begin():
-            rows = self._session.execute(
-                text(
-                    "SELECT id, entity_kind, entity_id, index_version, content_hash, payload_json, attempts "
-                    "FROM job WHERE type='SEARCH_INDEX' AND index_version=:version AND status='TOMBSTONE' "
-                    "ORDER BY id LIMIT :limit FOR UPDATE SKIP LOCKED"
-                ),
-                {"version": index_version, "limit": min(limit, 50)},
-            ).mappings().all()
-            jobs: list[ClaimedJob] = []
-            for row in rows:
-                job_id = int(row["id"])
-                self._session.execute(
-                    text(
-                        "UPDATE job SET status='CLAIMED', attempts=attempts + 1, "
-                        "claimed_at=:now, updated_at=:now WHERE id=:id AND status='TOMBSTONE'"
-                    ),
-                    {"id": job_id, "now": now},
-                )
-                jobs.append(_claimed_job(row, int(row["attempts"]) + 1, now))
-        return jobs
-
+            rows = self._queue.claim_tombstones(
+                self._policy, limit=limit, scope={"index_version": index_version}
+            )
+        return [
+            _claimed_job(claimed.row, claimed.attempts, claimed.lease_updated_at or self._now())
+            for claimed in rows
+        ]
 
 def _claimed_job(row, attempts: int, now: datetime) -> ClaimedJob:
     payload = _decode_payload(row["payload_json"]) if "payload_json" in row else {}
@@ -356,12 +201,3 @@ def _sanitize_message(message: str) -> str:
     result = re.sub(r"(?i)\b(?:password|passwd|pwd|token|api[_-]?key)\s*[:=]\s*[^\s,;]+", "***", result)
     result = re.sub(r"//[^@/\s]*:[^@/\s]+@", "//***:***@", result)
     return result
-
-
-def _datetime_seconds(value: datetime) -> datetime:
-    return value.replace(microsecond=0)
-
-
-def _updated(result: object) -> bool:
-    rowcount = getattr(result, "rowcount", None)
-    return rowcount is None or rowcount == 1
