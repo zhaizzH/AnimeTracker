@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 from sqlalchemy import text
 
 from app.shared.observability import log_event
+from jobs.queue import JobQueue, policy_for
 
 
 Category = Literal[
@@ -293,16 +294,19 @@ def _item(category: Category, action: Action, target: int | str, details: Mappin
 
 def _expected_content_hashes(db, index_version: str) -> dict[int, str]:
     try:
-        rows = db.execute(text("SELECT entity_id AS subject_id, content_hash FROM job WHERE type='SEARCH_INDEX' AND entity_kind='SUBJECT' AND index_version=:index_version"), {"index_version": index_version}).mappings().all()
+        hashes = JobQueue(db).content_hashes(
+            policy_for("SEARCH_INDEX"),
+            scope={"index_version": index_version},
+            entity_kind="SUBJECT",
+        )
     except Exception as error:
         raise RuntimeError("无法读取 MySQL 权威 content_hash") from error
     result: dict[int, str] = {}
-    for row in rows:
-        subject_id = int(row["subject_id"])
-        content_hash = str(row.get("content_hash") or "").strip()
-        if not content_hash:
+    for subject_id, content_hash in hashes.items():
+        normalized = str(content_hash or "").strip()
+        if not normalized:
             raise RuntimeError("MySQL content_hash 为空")
-        result[subject_id] = content_hash
+        result[subject_id] = normalized
     return result
 
 

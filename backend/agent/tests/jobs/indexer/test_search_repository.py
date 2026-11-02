@@ -144,7 +144,7 @@ class TestEnqueue:
         assert status == JobStatus.PENDING
         update_calls = [(sql, p) for sql, p in session.calls if "UPDATE job" in sql]
         assert len(update_calls) == 1
-        assert update_calls[0][1]["hash"] == "new_hash"
+        assert update_calls[0][1]["content_hash"] == "new_hash"
 
     def test_empty_index_version_raises(self):
         repo = _make_repo()

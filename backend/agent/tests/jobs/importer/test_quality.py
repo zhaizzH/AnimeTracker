@@ -36,10 +36,11 @@ class _Db:
             return _Result([])
         if "FROM subject_relation WHERE" in sql or "FROM episode WHERE airdate" in sql or "FROM subject_tag" in sql:
             return _Result([])
-        if "FROM job" in sql and "type='SEARCH_INDEX'" in sql:
+        if "FROM job" in sql:
+            # 权威 hash 读路径现在走 jobs/queue.py，type 是绑定参数而不是字面量。
             return _Result([
-                {"subject_id": 1, "content_hash": "hash-1"},
-                {"subject_id": 2, "content_hash": "hash-2"},
+                {"entity_id": 1, "content_hash": "hash-1"},
+                {"entity_id": 2, "content_hash": "hash-2"},
             ])
         raise AssertionError(f"unexpected SQL: {sql}")
 

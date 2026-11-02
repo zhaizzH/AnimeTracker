@@ -5,6 +5,9 @@
 
 ## 离线任务
 
+- `job` 表的状态机只有一份：`jobs/queue.py::JobQueue`。认领、租约续期、完成、失败、重试、回收、暂停/恢复、tombstone 都经它；**repository 里不得出现 `FROM job` / `UPDATE job` / `INSERT INTO job`**（`tests/jobs/test_job_state_machine_contract.py::TestNoRawJobSql` 守卫）。
+- 各 type 的差异写成 `JobPolicy` 的显式字段：`claimed_status`、`exhausted_status`、`reclaim_retry_status`、`lease_column`、`null_retry_claimable`、`scoped_by_index_version`。ADR 0009 的三种可领谓词**不许合并**。
+- 所有终态写入都带租约围栏并返回 `bool`；拿到 `False` 表示租约已丢，调用方不得再改实体状态（此前 `ENTITY_DETAIL` 缺这道围栏，迟到 worker 会覆盖别人重新认领后的结果）。
 - `Subject` 的 profile 读投影只有一份：`app/rag/profile_source.py::SubjectProfileQuery`。importer 与 indexer 都必须经它读，**不得各自写一份 `GROUP_CONCAT` SQL**。两侧算出的 `content_hash` 不同时，indexer 会把 job 原子重置成新 hash 的 pending，表现是无报错的无限重入队（没有告警，只有 embedding 费用在涨）。`type=2 AND nsfw=0` 是显式参数 `indexable_only`，不藏在 SQL 尾巴里。
 
 - importer、indexer、scheduler 使用 `python -m jobs.<name>...` 运行并返回明确退出码。

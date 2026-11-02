@@ -214,9 +214,11 @@ class JobQueue:
         content_hash: str,
         payload: str,
     ) -> str:
-        """幂等入队。返回 `COMPLETED`（hash 未变且已索引）或 `PENDING`（需要跑）。
+        """幂等入队。返回三种语义之一：
 
-        同 hash 且已认领/待办的任务不重置，避免把别人的租约踩掉。
+        - `COMPLETED`：同 hash 且已索引完成，不必再跑
+        - `UNCHANGED`：同 hash 且已待办/被认领，不必重置（重置会踩掉别人的租约）
+        - `PENDING`：新建或 hash 变化，需要跑
         """
         now = self._now().replace(microsecond=0)
         existing = self._session.execute(
@@ -239,15 +241,15 @@ class JobQueue:
             if same_hash and status == "COMPLETED":
                 return "COMPLETED"
             if same_hash and status in ("PENDING", *policy.claimed_statuses):
-                return "PENDING"
+                return "UNCHANGED"
             self._session.execute(
                 text(
-                    "UPDATE job SET content_hash=:hash, payload_json=:payload, "
+                    "UPDATE job SET content_hash=:content_hash, payload_json=:payload, "
                     "status='PENDING', attempts=0, last_error_code=NULL, last_error_message=NULL, "
                     "next_retry_at=NULL, claimed_at=NULL, finished_at=NULL, updated_at=:now "
                     "WHERE id=:id"
                 ),
-                {"id": int(existing["id"]), "hash": content_hash, "payload": payload, "now": now},
+                {"id": int(existing["id"]), "content_hash": content_hash, "payload": payload, "now": now},
             )
             return "PENDING"
 
@@ -256,7 +258,7 @@ class JobQueue:
                 "INSERT INTO job "
                 "(type, entity_kind, entity_id, index_version, content_hash, payload_json, "
                 "status, attempts, max_attempts, created_at, updated_at) "
-                "VALUES (:job_type, :kind, :entity_id, :version, :hash, :payload, "
+                "VALUES (:job_type, :kind, :entity_id, :version, :content_hash, :payload, "
                 "'PENDING', 0, :max_attempts, :now, :now)"
             ),
             {
@@ -264,7 +266,7 @@ class JobQueue:
                 "kind": entity_kind,
                 "entity_id": entity_id,
                 "version": index_version,
-                "hash": content_hash,
+                "content_hash": content_hash,
                 "payload": payload,
                 "max_attempts": policy.max_attempts,
                 "now": now,
@@ -335,17 +337,34 @@ class JobQueue:
         return claimed
 
     def enqueue_detail(
-        self, policy: JobPolicy, *, entity_kind: str, entity_id: int, payload: str
+        self,
+        policy: JobPolicy,
+        *,
+        entity_kind: str,
+        entity_id: int,
+        payload: str,
+        preserve_status: bool = False,
     ) -> None:
-        """回填入队：已存在则只刷新 payload（幂等）。"""
+        """回填入队（幂等）。
+
+        `preserve_status=True` 时不把已完成/已放弃/正被认领的行重置成 PENDING——
+        导入侧用它会重入队时会保护别人正在跑的任务；回填侧自己的入队只需要刷新 payload。
+        """
         now = self._now().replace(microsecond=0)
+        on_duplicate = "ON DUPLICATE KEY UPDATE payload_json=:payload, updated_at=:now"
+        if preserve_status:
+            on_duplicate = (
+                "ON DUPLICATE KEY UPDATE payload_json=:payload, "
+                "status=CASE WHEN status IN ('COMPLETED', 'ABANDONED', 'CLAIMED', 'RUNNING') "
+                "THEN status ELSE 'PENDING' END, updated_at=:now"
+            )
         self._session.execute(
             text(
                 "INSERT INTO job "
                 "(type, entity_kind, entity_id, index_version, content_hash, status, attempts, "
                 "payload_json, created_at, updated_at) "
                 "VALUES (:job_type, :entity_kind, :entity_id, '', '', 'PENDING', 0, :payload, :now, :now) "
-                "ON DUPLICATE KEY UPDATE payload_json=:payload, updated_at=:now"
+                + on_duplicate
             ),
             {
                 "job_type": policy.job_type,
@@ -381,6 +400,19 @@ class JobQueue:
             text(f"UPDATE job SET next_retry_at=NULL, updated_at=:now WHERE {where}"), params
         )
         return int(getattr(result, "rowcount", 0) or 0)
+
+    def content_hashes(
+        self, policy: JobPolicy, *, scope: dict[str, Any] | None = None, entity_kind: str | None = None
+    ) -> dict[int, str]:
+        """实体 → 权威 content_hash，供质量报告比对。"""
+        where, params = self._scope_where(policy, scope or {})
+        if entity_kind is not None:
+            where += " AND entity_kind=:entity_kind"
+            params["entity_kind"] = entity_kind
+        rows = self._session.execute(
+            text(f"SELECT entity_id, content_hash FROM job WHERE {where}"), params
+        ).mappings().all()
+        return {int(row["entity_id"]): str(row.get("content_hash") or "") for row in rows}
 
     def status_counts(self, policy: JobPolicy) -> dict[str, int]:
         rows = self._session.execute(

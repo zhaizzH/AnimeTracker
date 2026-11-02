@@ -93,6 +93,7 @@ class SearchIndexJobRepositoryImpl:
                 content_hash=content_hash,
                 payload=payload,
             )
+        # 本类对外只有两种结果：已完成（不重复入队）与待办。
         return JobStatus.COMPLETED if result == "COMPLETED" else JobStatus.PENDING
 
     def claim_batch(

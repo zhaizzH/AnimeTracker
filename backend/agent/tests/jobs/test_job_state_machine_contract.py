@@ -181,3 +181,28 @@ def test_entity_detail_complete_rejects_stale_lease():
     fenced = [params for _, params in session.writes() if "lease_updated_at" in params]
     assert fenced, "终态写入必须带租约令牌"
     assert all(p["lease_updated_at"] == _NOW for p in fenced)
+
+
+class TestNoRawJobSql:
+    """`job` 表的状态机只允许存在于 `jobs/queue.py`。
+
+    第五个 repository 再长出一份状态机，就会重新出现「认领字不同、终态不同、
+    有的有围栏有的没有」的分歧。这条守卫让那次提交直接变红。
+    """
+
+    FORBIDDEN = ("FROM job", "UPDATE job", "INSERT INTO job")
+
+    def test_repositories_do_not_own_job_sql(self):
+        import pathlib
+
+        root = pathlib.Path(__file__).resolve().parents[2]
+        offenders = []
+        for path in sorted((root / "jobs").rglob("*.py")):
+            if path.name == "queue.py":
+                continue
+            source = path.read_text(encoding="utf-8")
+            hits = [fragment for fragment in self.FORBIDDEN if fragment in source]
+            if hits:
+                offenders.append(f"{path.relative_to(root)}: {hits}")
+
+        assert not offenders, "job 表的 SQL 只能写在 jobs/queue.py：" + "; ".join(offenders)

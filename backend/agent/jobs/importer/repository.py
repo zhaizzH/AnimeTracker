@@ -24,6 +24,8 @@ from sqlalchemy.orm.exc import NoResultFound
 
 from app.rag.profile import build_subject_profile
 from app.rag.profile_source import SubjectProfileQuery
+from app.rag.schemas import SubjectProfile
+from jobs.queue import JobQueue, policy_for
 from jobs.importer.db import upsert_episodes, upsert_relations, upsert_tags
 from jobs.importer.normalize import MAIN_CREDIT_ROLES, CharacterSummary, NormalizedSubject, PersonSummary
 from jobs.importer.storage import CoverResult
@@ -103,6 +105,10 @@ class ImportRepository:
         )
         # 读投影只有一份（app.rag.profile_source）：与 indexer 共用，否则 content_hash 会漂移。
         self._profile_query = SubjectProfileQuery(session, trusted_tag_min_count=self._trusted_tag_min_count)
+        # job 状态机只有一份（jobs/queue.py）；本类只负责在导入事务里发起入队。
+        self._queue = JobQueue(session)
+        self._search_policy = policy_for("SEARCH_INDEX")
+        self._rag_policy = policy_for("RAG_INDEX")
 
     def write_bundle(self, bundle: ImportBundle, index_version: str) -> ImportWriteResult:
         with self._session.begin():
@@ -424,20 +430,13 @@ class ImportRepository:
         return ids
 
     def _enqueue_detail_job(self, entity_kind: str, entity_id: int, source_id: int, now: datetime) -> None:
-        self._session.execute(
-            text(
-                "INSERT INTO job (type, entity_kind, entity_id, index_version, content_hash, status, attempts, payload_json, created_at, updated_at) "
-                "VALUES ('ENTITY_DETAIL', :kind, :entity_id, '', '', 'PENDING', 0, :payload, :now, :now) "
-                "ON DUPLICATE KEY UPDATE payload_json=:payload, "
-                "status=CASE WHEN status IN ('COMPLETED', 'ABANDONED', 'CLAIMED', 'RUNNING') "
-                "THEN status ELSE 'PENDING' END, updated_at=:now"
-            ),
-            {
-                "kind": entity_kind,
-                "entity_id": entity_id,
-                "payload": json.dumps({"source_id": source_id}, ensure_ascii=False),
-                "now": now,
-            },
+        # 导入侧的保护语义：已完成/已放弃/正被认领的行不被重置（见 queue.enqueue_detail）。
+        self._queue.enqueue_detail(
+            policy_for("ENTITY_DETAIL"),
+            entity_kind=entity_kind,
+            entity_id=entity_id,
+            payload=json.dumps({"source_id": source_id}, ensure_ascii=False),
+            preserve_status=True,
         )
 
     def _replace_free_tags(self, subject_id: int, subject: NormalizedSubject) -> None:
@@ -672,20 +671,11 @@ class ImportRepository:
 
     def _upsert_search_index_job(
         self,
-        entity_kind: EntityKind,
+        kind: EntityKind,
         entity_id: int,
         index_version: str,
-        profile: ProfileResult,
+        profile: SubjectProfile,
     ) -> Literal["PENDING", "UNCHANGED"]:
-        """在调用方事务内写入一个幂等的通用索引任务。"""
-        if entity_id < 1:
-            raise ValueError("entity_id 必须是正整数")
-        if not index_version:
-            raise ValueError("index_version 不能为空")
-        if len(profile.content_hash) != 64:
-            raise ValueError("profile content_hash 无效")
-        now = datetime.now()
-        kind = entity_kind.value if isinstance(entity_kind, EntityKind) else str(entity_kind)
         payload = json.dumps(
             {
                 "embedding_provider": "dashscope",
@@ -695,87 +685,36 @@ class ImportRepository:
             },
             ensure_ascii=False,
         )
-        existing = self._session.execute(
-            text(
-                "SELECT id, content_hash, status FROM job "
-                "WHERE type='SEARCH_INDEX' AND entity_kind=:kind AND entity_id=:entity_id AND index_version=:version"
-            ),
-            {"kind": kind, "entity_id": entity_id, "version": index_version},
-        ).mappings().first()
-        if existing is not None:
-            same_hash = str(existing["content_hash"]) == profile.content_hash
-            if same_hash and str(existing["status"]) in ("COMPLETED", "PENDING", "CLAIMED"):
-                return "UNCHANGED"
-            self._session.execute(
-                text(
-                    "UPDATE job SET content_hash=:content_hash, payload_json=:payload, "
-                    "status='PENDING', attempts=0, last_error_code=NULL, last_error_message=NULL, "
-                    "next_retry_at=NULL, claimed_at=NULL, finished_at=NULL, updated_at=:now WHERE id=:id"
-                ),
+        result = self._queue.enqueue(
+            self._search_policy,
+            entity_kind=str(kind),
+            entity_id=entity_id,
+            index_version=index_version,
+            content_hash=profile.content_hash,
+            payload=payload,
+        )
+        # COMPLETED 与 UNCHANGED 对导入方都意味着「不用重跑」。
+        return "PENDING" if result == "PENDING" else "UNCHANGED"
+
+    def _upsert_index_job(
+        self, subject_id: int, index_version: str, content_hash: str
+    ) -> Literal["PENDING", "UNCHANGED"]:
+        result = self._queue.enqueue(
+            self._rag_policy,
+            entity_kind="SUBJECT",
+            entity_id=subject_id,
+            index_version=index_version,
+            content_hash=content_hash,
+            payload=json.dumps(
                 {
-                    "id": int(existing["id"]),
-                    "content_hash": profile.content_hash,
-                    "payload": payload,
-                    "now": now,
+                    "embedding_provider": "dashscope",
+                    "embedding_model": self._embedding_model,
+                    "embedding_dimensions": self._embedding_dimensions,
                 },
-            )
-            return "PENDING"
-
-        self._session.execute(
-            text(
-                "INSERT INTO job "
-                "(type, entity_kind, entity_id, index_version, content_hash, payload_json, "
-                "status, attempts, max_attempts, created_at, updated_at) "
-                "VALUES ('SEARCH_INDEX', :kind, :entity_id, :version, :content_hash, :payload, "
-                "'PENDING', 0, 5, :now, :now)"
+                ensure_ascii=False,
             ),
-            {
-                "kind": kind,
-                "entity_id": entity_id,
-                "version": index_version,
-                "content_hash": profile.content_hash,
-                "payload": payload,
-                "now": now,
-            },
         )
-        return "PENDING"
-
-    def _upsert_index_job(self, subject_id: int, index_version: str, content_hash: str) -> Literal["PENDING", "UNCHANGED"]:
-        existing = self._session.execute(
-            text(
-                "SELECT content_hash FROM job WHERE type='RAG_INDEX' AND entity_kind='SUBJECT' "
-                "AND entity_id=:subject_id AND index_version=:index_version"
-            ),
-            {"subject_id": subject_id, "index_version": index_version},
-        ).scalar()
-        if existing == content_hash:
-            return "UNCHANGED"
-        self._session.execute(
-            text(
-                "INSERT INTO job (type, entity_kind, entity_id, index_version, content_hash, payload_json, "
-                "status, attempts, created_at, updated_at) VALUES "
-                "('RAG_INDEX', 'SUBJECT', :subject_id, :index_version, :content_hash, :payload, 'PENDING', 0, :now, :now) "
-                "ON DUPLICATE KEY UPDATE content_hash=:content_hash, payload_json=:payload, "
-                "status='PENDING', attempts=0, "
-                "last_error_code=NULL, last_error_message=NULL, next_retry_at=NULL, finished_at=NULL, updated_at=:now"
-            ),
-            {
-                "subject_id": subject_id,
-                "index_version": index_version,
-                "content_hash": content_hash,
-                "payload": json.dumps(
-                    {
-                        "embedding_provider": "dashscope",
-                        "embedding_model": self._embedding_model,
-                        "embedding_dimensions": self._embedding_dimensions,
-                    },
-                    ensure_ascii=False,
-                ),
-                "now": datetime.now(),
-            },
-        )
-        return "PENDING"
-
+        return "PENDING" if result == "PENDING" else "UNCHANGED"
 
 def _json_values(value: object) -> tuple[str, ...]:
     """读取 JSON 列表，且不让格式错误的详情数据中断导入。"""
