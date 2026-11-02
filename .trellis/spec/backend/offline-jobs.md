@@ -9,10 +9,23 @@
 - 各 type 的差异写成 `JobPolicy` 的显式字段：`claimed_status`、`exhausted_status`、`reclaim_retry_status`、`lease_column`、`null_retry_claimable`、`scoped_by_index_version`。ADR 0009 的三种可领谓词**不许合并**。
 - 所有终态写入都带租约围栏并返回 `bool`；拿到 `False` 表示租约已丢，调用方不得再改实体状态（此前 `ENTITY_DETAIL` 缺这道围栏，迟到 worker 会覆盖别人重新认领后的结果）。
 - `Subject` 的 profile 读投影只有一份：`app/rag/profile_source.py::SubjectProfileQuery`。importer 与 indexer 都必须经它读，**不得各自写一份 `GROUP_CONCAT` SQL**。两侧算出的 `content_hash` 不同时，indexer 会把 job 原子重置成新 hash 的 pending，表现是无报错的无限重入队（没有告警，只有 embedding 费用在涨）。`type=2 AND nsfw=0` 是显式参数 `indexable_only`，不藏在 SQL 尾巴里。
-
 - importer、indexer、scheduler 使用 `python -m jobs.<name>...` 运行并返回明确退出码。
 - indexer 只有显式 `--activate` 且全部报告通过时才激活 MySQL `search_index_release`。
 - scheduler 使用 Asia/Shanghai 规则；仓库没有常驻宿主配置，不得假设已有 cron/systemd/容器部署。
+
+### 结构退化守卫：跑一条命令全拦住
+
+```bash
+cd backend/agent && uv run pytest tests/jobs -q
+```
+
+| 守卫 | 拦住的退化 | 失效后果 |
+| --- | --- | --- |
+| `test_job_state_machine_contract.py::TestNoRawJobSql` | repository 里又出现 `FROM job` / `UPDATE job` / `INSERT INTO job` | 第二份状态机长出来，认领字、终态、围栏各写一套 |
+| `test_sql_stub.py::test_only_shared_stub_defines_a_sql_session` | 又写一个手写 SQL 会话桩 | 漏传绑定参数与恒绿 `rowcount` 重新变成静默通过 |
+| `test_contract_drift.py::test_profile_projection_lives_in_one_module` | repository 里又出现 `GROUP_CONCAT` | profile 读投影分叉，`content_hash` 漂移 → 无报错的无限重入队 |
+
+三条都是**源码级**守卫，不依赖数据库能否连上。新能力一律往既有模块加（`jobs/queue.py`、`tests/jobs/_sql_stub.py`、`app/rag/profile_source.py`），不要另起一份。
 
 #### Scenario: Person/Character 回填报告
 
@@ -59,7 +72,21 @@ Wrong: 只统计 COMPLETED/TOTAL，忽略 active 实体仍处于 SUMMARY_ONLY �
 Correct: 同时统计任务状态和 person/character 的 detail_status，并通过 --report-json 输出。
 ```
 
-#### 离线任务最低契约
+##### 结构退化守卫：跑一条命令全拦住
+
+```bash
+cd backend/agent && uv run pytest tests/jobs -q
+```
+
+| 守卫 | 拦住的退化 | 失效后果 |
+| --- | --- | --- |
+| `test_job_state_machine_contract.py::TestNoRawJobSql` | repository 里又出现 `FROM job` / `UPDATE job` / `INSERT INTO job` | 第二份状态机长出来，认领字、终态、围栏各写一套 |
+| `test_sql_stub.py::test_only_shared_stub_defines_a_sql_session` | 又写一个手写 SQL 会话桩 | 漏传绑定参数与恒绿 `rowcount` 重新变成静默通过 |
+| `test_contract_drift.py::test_profile_projection_lives_in_one_module` | repository 里又出现 `GROUP_CONCAT` | profile 读投影分叉，`content_hash` 漂移 → 无报错的无限重入队 |
+
+三条都是**源码级**守卫，不依赖数据库能否连上。新能力一律往既有模块加（`jobs/queue.py`、`tests/jobs/_sql_stub.py`、`app/rag/profile_source.py`），不要另起一份。
+
+## 离线任务最低契约
 
 - importer CLI 的 `--mode` 为 `full|season|recent|since|sample`；`--dry-run` 只扫描，不打开数据库或写对象存储，当前仅支持 full 扫描语义。
 - importer 并发 worker 上限为 10；断点由扫描 ID 的 SHA-256、offset 和最后条目共同校验，扫描结果变化时拒绝复用旧断点。
