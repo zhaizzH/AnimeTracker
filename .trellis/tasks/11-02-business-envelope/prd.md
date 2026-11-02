@@ -72,3 +72,29 @@
 - `BusinessGateway.for_user(token)` 的 expand（加方法、保留旧签名）
 - 逐目录迁移 23 个调用点
 - contract：删掉每调用必传的 `token` 参数
+
+## 实施记录 · 第 2 片（for_user 的 expand）
+
+- `app/agent/ports.py` 新增 `BusinessApi`：七个方法与 `BusinessGateway` 同形，**没有 `token` 参数**。
+- `BusinessGateway` 增加 `for_user(token) -> BusinessApi`；`HttpBusinessGateway` 返回 `BoundBusinessGateway(self, token)`。
+- `BoundBusinessGateway` 把 token 注入每一次内层调用；6 条用例钉住「每个方法都用同一个 token」与「None 保持 None」。
+- 旧方法一个没删——调用点可以按目录分批迁移，中途始终可运行。
+
+### 契约测试的连带影响
+
+`tests/contracts/test_http_contract.py` 的白名单按 `file:line` 定位调用点。新增 `for_user` 让
+`business_http.py` 的 6 个 `self.request(...)` 整体下移 4 行，于是：
+- `_WILDCARD_ALLOWED` 的 `92` → `96`
+- `_EXEMPTIONS` 的 `121` → `125`
+
+这类「按行号定位」的断言每次改动适配器都会红一次，属于已知成本；本次没有改造它（超出本任务范围），
+但记录在此，供后续决定是否改为按「函数名 + 方法 + 路径」定位。
+
+### 变异验证
+
+`BoundBusinessGateway.request` 不注入 token → `test_request_binds_token` 转红；已还原（`git diff --stat` 只有预期三文件）。
+
+### 剩下的片
+
+- 逐目录迁移 23 个调用点（`app/agent/client/*`、`app/rag/*`）
+- contract：从 `BusinessGateway` 的方法签名删掉 `token`

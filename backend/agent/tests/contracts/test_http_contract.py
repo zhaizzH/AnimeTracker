@@ -66,7 +66,7 @@ class CallSite:
 _EXEMPTIONS: dict[tuple[str, int], str] = {
     # key = (相对仓库根的 posix 路径, 行号)；value = 豁免理由。
     # 运行时构造 payload 的调用点：只做路径校验，字段无法静态判定。
-    ("backend/agent/app/adapters/business_http.py", 121): (
+    ("backend/agent/app/adapters/business_http.py", 125): (
         "lexical_search 把调用方组装的 query 字典原样透传（json_body=query），"
         "字段集随检索过滤器变化，静态不可判定。其请求 schema 另由 "
         "test_lexical_search_payload_shape 从 RAG 层构造侧覆盖。"
@@ -386,7 +386,7 @@ def test_matcher_reports_missing_operation() -> None:
 # 允许通配匹配的调用点白名单：这些位置的 URL 里确实有运行时 ID，
 # 通配绑定是语义正确的。不在表内的调用点若只能通配匹配，则视为路径拼写错误。
 _WILDCARD_ALLOWED: set[tuple[str, int]] = {
-    ("backend/agent/app/adapters/business_http.py", 92),    # /collections/{id}/save
+    ("backend/agent/app/adapters/business_http.py", 96),    # /collections/{id}/save
     ("backend/agent/app/agent/client/actions/collection_progress.py", 35),  # /progress-preview/{id}/execute
     ("backend/agent/app/agent/client/actions/collection_state.py", 23),     # /collections/{id}
     ("backend/agent/app/agent/client/actions/wishlist.py", 82),             # /collections/{id}/wishlist

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import httpx
 
-from app.agent.ports import BusinessGateway
+from app.agent.ports import BusinessApi, BusinessGateway
 from app.shared.observability import get_trace_id
 
 
@@ -18,6 +18,10 @@ class HttpBusinessGateway(BusinessGateway):
     def __init__(self, base_url: str, timeout_seconds: float = 10.0):
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout_seconds
+
+    def for_user(self, token: str | None) -> BusinessApi:
+        """绑定凭据；这是调用点的迁移目标（见 ADR 0005 的单入口/单认证边界）。"""
+        return BoundBusinessGateway(self, token)
 
     def request(
         self,
@@ -139,3 +143,46 @@ class HttpBusinessGateway(BusinessGateway):
             token=token,
             json_body={"entityType": entity_type, "ids": entity_ids},
         )
+
+
+class BoundBusinessGateway(BusinessApi):
+    """把 token 绑定在构造上的 Business 调用面。
+
+    expand 期与 `BusinessGateway` 并存：调用点分批从「每次传 token」迁到这里，
+    迁完之后再从网关方法上删掉 `token` 参数（contract）。
+    """
+
+    def __init__(self, inner: BusinessGateway, token: str | None) -> None:
+        self._inner = inner
+        self._token = token
+
+    def request(self, method, path, *, params=None, json_body=None):
+        return self._inner.request(
+            method, path, params=params, token=self._token, json_body=json_body
+        )
+
+    def batch_subjects(self, subject_ids, *, exclude_collected):
+        return self._inner.batch_subjects(
+            subject_ids, token=self._token, exclude_collected=exclude_collected
+        )
+
+    def save_collection(self, subject_id, *, collection_type, rate=None, ep_status=None):
+        return self._inner.save_collection(
+            subject_id,
+            collection_type=collection_type,
+            token=self._token,
+            rate=rate,
+            ep_status=ep_status,
+        )
+
+    def search_subjects(self, query, *, size=15):
+        return self._inner.search_subjects(query, token=self._token, size=size)
+
+    def batch_evidence(self, subject_ids):
+        return self._inner.batch_evidence(subject_ids, token=self._token)
+
+    def lexical_search(self, query):
+        return self._inner.lexical_search(query, token=self._token)
+
+    def resolve_evidence(self, entity_type, entity_ids):
+        return self._inner.resolve_evidence(entity_type, entity_ids, token=self._token)
