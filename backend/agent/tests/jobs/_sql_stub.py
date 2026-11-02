@@ -32,7 +32,20 @@ class BindParamMissing(AssertionError):
 
 
 class StubResult:
-    """一条 SQL 的返回值。`rowcount` 对写语句是必填的。"""
+    """一条 SQL 的返回值。`rowcount` 对写语句是必填的。
+
+    SQLAlchemy 会按调用方链式取用结果，因此同一个对象要能扮演全部形状：
+
+    | 调用 | 返回 |
+    | --- | --- |
+    | `.mappings().all()` / `.first()` / `.one()` / `.one_or_none()` | `rows` 里的 dict |
+    | `.scalars().all()` | `scalars` 列表 |
+    | `.scalar()` | `scalar` |
+    | `.rowcount` | 写语句的必填项 |
+    | `.lastrowid` | INSERT 后由调用方读取 |
+
+    需要按 SQL 追加路由时用 `StubSession.add_response()`，不要另写一份桩。
+    """
 
     def __init__(
         self,

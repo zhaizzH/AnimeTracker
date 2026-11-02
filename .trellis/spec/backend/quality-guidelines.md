@@ -48,6 +48,7 @@ uv run pytest
 - MyBatis `type-aliases-package` 会把实体简单类名注册为不区分大小写的别名；实体类名若与 MyBatis/JDK 内置类型冲突，必须显式使用 `@Alias` 绑定业务别名（回归见下文「验证粒度」）。
 - 这些用例覆盖配置绑定、授权矩阵、Cookie Origin、Agent 超时/Trace/SSE 和模块边界；不启动完整 `AppApplication`，不连接真实 MySQL、Redis、MinIO 或 Python Agent。
 - 新增业务分支应补最小回归测试；修复契约漂移时优先增加跨层或适配器测试。
+- **写 SQL 测试用 `tests/jobs/_sql_stub.py::StubSession`，不要手写 session 桩。**它强制「SQL 里的 `:name` 必须都在 params 里」和「写语句的 rowcount 必须显式」——手写桩这两件都不查，已经导致过「漏传绑定参数仍全绿」和「围栏断言恒绿」。需要新能力就往桩上加，`tests/jobs/test_sql_stub.py` 里有源码守卫禁止第二份。（已知例外：`tests/jobs/indexer/test_shadow_eval.py` 的假件模拟的是 Connection，不是 Session。）
 - `ArchitectureBoundaryTest` 必须排除测试类，否则测试夹具中的 `app` 引用会污染下层边界判断。
 
 ### 已知 flaky 测试
