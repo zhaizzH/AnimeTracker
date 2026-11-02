@@ -2,13 +2,12 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useR
 import { toast } from 'sonner';
 import { ChevronRightIcon } from 'lucide-react';
 import { agentApi, CONFLICT_COPY, type ChatMsg, type UiAction, useAgentChat, useConflictPanel } from '@shared';
-import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import AgentMarkdown from './AgentMarkdown';
-import { markAgentNavigation, showNavHint } from './agentNavigation';
+import { useAgentNavigation } from './agentNavigation';
 
 const clientAgentApi = {
   listSessions: agentApi.listSessions,
@@ -39,15 +38,13 @@ const isInternalPath = (path: string) => /^\/(?![/\\])/.test(path);
 
 export function AgentChatProvider({ children }: { children: ReactNode }) {
   const [enabled, setEnabled] = useState(false);
-  const navigate = useNavigate();
   // 服务端下发 path，前端不重复实现 action→URL 映射（design D4）；非站内一律丢弃。
-  // 顺序固定「标记 → navigate → 提示」，反了浮窗的 location.key effect 会先把面板关掉。
+  // 跳转顺序（标记 → 跳转 → 提示）由 useAgentNavigation 拥有，这里不再关心。
+  const navigateAsAgent = useAgentNavigation();
   const onUiAction = (action: UiAction) => {
     const path = action.path;
     if (!path || !isInternalPath(path)) return;
-    markAgentNavigation();
-    navigate(path);
-    if (action.label) showNavHint(action.label);
+    navigateAsAgent(path, action.label);
   };
   const chat = useAgentChat(clientAgentApi, { enabled, onUiAction });
   const activate = useCallback(() => setEnabled(true), []);
