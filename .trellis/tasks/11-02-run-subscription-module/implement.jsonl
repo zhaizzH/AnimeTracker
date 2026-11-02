@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "hook 规范：不泄露 AbortController、竞态要取消信号"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端门禁命令"}
