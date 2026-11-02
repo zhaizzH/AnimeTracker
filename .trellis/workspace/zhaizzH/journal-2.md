@@ -468,3 +468,40 @@ importer 与 indexer 各有一份 48 行逐字相同的 profile 读投影。两�
 ### Status
 
 [OK] **Completed**
+
+---
+
+**Date**: 2026-11-02
+**Task**: 评审候选 #1 —— job 表状态机收进单一 JobQueue
+**Branch**: `main`
+
+### Summary
+
+29 条 job SQL 摊在四个 repository，认领状态字、终态语义、租约围栏各写一份。收成 `jobs/queue.py`，用 `JobPolicy` 承载 ADR 0009 的刻意差异（三种可领谓词不许合并）。五片 tracer bullet 全部落地。
+
+### Main Changes
+
+- `jobs/queue.py`：claim / reclaim / lease（touch/complete/fail/retry/checkpoint）/ enqueue / tombstone / pause / resume / 报告读路径
+- 行为变化（已批准）：认领字 RUNNING→CLAIMED、次数耗尽写 ABANDONED、`ENTITY_DETAIL` 终态补租约围栏
+- `TestNoRawJobSql` 守卫：repository 里不得再出现 job SQL
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c2d7764` | test(jobs): job 状态机跨类型契约与两条 xfail |
+| `51e3782` | refactor(jobs): JobQueue 落地并迁移 RAG_INDEX |
+| `426a526` | refactor(jobs): 迁移 SEARCH_INDEX 到 JobQueue |
+| `766308a` | refactor(jobs): 迁移 ENTITY_DETAIL 到 JobQueue，补租约围栏 |
+| 见日志 | refactor(jobs): 收尾——job SQL 只剩 jobs/queue.py |
+
+### Testing
+
+- [OK] 950 passed，ruff 通过
+- [OK] 变异验证六次：耗尽写 FAILED、SEARCH 回收改 FAILED、去掉 enqueue 短路、围栏去掉令牌……
+- [！] 两次抓到假绿断言：只断绑定参数不断 SQL 引用；只断返回值不断围栏令牌。都补了断言
+- [！] 守卫测试当场抓到 `quality.py` 漏迁的一条读路径
+
+### Status
+
+[OK] **Completed**
