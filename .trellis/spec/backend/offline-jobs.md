@@ -5,6 +5,8 @@
 
 ## 离线任务
 
+- `Subject` 的 profile 读投影只有一份：`app/rag/profile_source.py::SubjectProfileQuery`。importer 与 indexer 都必须经它读，**不得各自写一份 `GROUP_CONCAT` SQL**。两侧算出的 `content_hash` 不同时，indexer 会把 job 原子重置成新 hash 的 pending，表现是无报错的无限重入队（没有告警，只有 embedding 费用在涨）。`type=2 AND nsfw=0` 是显式参数 `indexable_only`，不藏在 SQL 尾巴里。
+
 - importer、indexer、scheduler 使用 `python -m jobs.<name>...` 运行并返回明确退出码。
 - indexer 只有显式 `--activate` 且全部报告通过时才激活 MySQL `search_index_release`。
 - scheduler 使用 Asia/Shanghai 规则；仓库没有常驻宿主配置，不得假设已有 cron/systemd/容器部署。

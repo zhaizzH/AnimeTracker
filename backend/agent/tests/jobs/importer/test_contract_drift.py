@@ -252,27 +252,20 @@ class TestProfileHashConsistency:
         assert profile1.content_hash == profile2.content_hash, \
             "相同输入应当产生相同的 content_hash"
 
-    def test_profile_source_must_match_indexer_load(self):
-        """importer 的 profile_source 查询应当与 indexer 的 load_subject 返回一致。"""
-        # importer 使用 repository._profile_source()
-        # indexer 使用 IndexJobRepository.load_subject()
-        # 两者应当从相同的表/列读取，否则 hash 会不一致
-        from jobs.importer.repository import ImportRepository
+    def test_profile_projection_lives_in_one_module(self):
+        """profile 读投影只允许存在一份：两个 repository 都不得自带 GROUP_CONCAT SQL。
 
-        # 检查两个查询是否使用相同的字段和排序
-        importer_session = _Session(profile_row={
-            "title": "Test", "summary": "", "aliases": None,
-            "meta_tags": None, "credits": None, "relations": None,
-        })
-        importer_repo = ImportRepository(importer_session)
-        importer_repo._profile_source(42)
-        # _profile_source 发出两条 SQL：第一条是 GROUP_CONCAT 主查询，第二条是 trusted_tags
-        profile_sql = importer_session.calls[0][0]
+        两份投影一旦漂移，两侧 content_hash 就会不同，indexer 会把 job 无限重入队，
+        且没有报错面。这条守卫直接禁掉「再写一份」的做法。
+        """
+        import pathlib
 
-        # indexer 的 SQL 在 load_subject 中
-        # 两者应当使用相同的 GROUP_CONCAT 排序和字段
-        # 当前 importer 使用 ORDER BY name，indexer 也使用 ORDER BY name
-        # 但需要确保 trusted_tags 的判定标准一致
-        assert "GROUP_CONCAT" in profile_sql
-        # 需要进一步验证两个 SQL 的语义等价性
-        # 这是一个架构风险，需要代码审查确认
+        from app.rag.profile_source import SubjectProfileQuery
+
+        root = pathlib.Path(__file__).resolve().parents[3]
+        for module in ("jobs/importer/repository.py", "jobs/indexer/repository.py"):
+            source = (root / module).read_text(encoding="utf-8")
+            assert "GROUP_CONCAT" not in source, f"{module} 不应再自带 profile 投影 SQL"
+            assert "SubjectProfileQuery" in source, f"{module} 应复用 app.rag.profile_source"
+
+        assert SubjectProfileQuery.__module__ == "app.rag.profile_source"

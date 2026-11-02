@@ -17,6 +17,25 @@ from jobs.importer.repository import ImportBundle, ImportRepository
 from jobs.importer.storage import CoverResult
 
 
+class _StubProfileQuery:
+    """替代 SubjectProfileQuery：本用例只关心 outbox 入队，不关心 SQL。"""
+
+    def __init__(self, source):
+        self._source = source
+
+    def read(self, subject_id, *, indexable_only=False):
+        from app.rag.profile_source import SubjectIndexMeta, SubjectProfileRow
+
+        return SubjectProfileRow(
+            subject_id=int(subject_id),
+            source=self._source,
+            meta=SubjectIndexMeta(
+                year=None, quarter=None, score=None, rating_total=None,
+                collection_total=None, air_status="unknown", type=2, nsfw=False,
+            ),
+        )
+
+
 @dataclass
 class _Result:
     row: dict | None = None
@@ -193,7 +212,11 @@ def test_write_bundle_publishes_legacy_and_generic_outboxes_for_complete_entitie
     monkeypatch.setattr(repo, "_upsert_character_actors", lambda *args: None)
     monkeypatch.setattr(repo, "_replace_episodes", lambda *args: None)
     monkeypatch.setattr("jobs.importer.repository.upsert_relations", lambda *args: None)
-    monkeypatch.setattr(repo, "_profile_source", lambda subject_id: SubjectProfileSource(title="Test Anime"))
+    monkeypatch.setattr(
+        repo,
+        "_profile_query",
+        _StubProfileQuery(SubjectProfileSource(title="Test Anime")),
+    )
     monkeypatch.setattr(repo, "_upsert_index_job", lambda *args: "PENDING")
     person_profile = _profile()
     character_profile = build_character_profile(

@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Python 离线任务与 SQL 约定"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端门禁"}
+{"file": ".trellis/spec/backend/agent-guidelines.md", "reason": "agent 侧约定"}
+{"file": ".trellis/spec/backend/offline-jobs.md", "reason": "离线任务约定：job 表、lease、幂等"}

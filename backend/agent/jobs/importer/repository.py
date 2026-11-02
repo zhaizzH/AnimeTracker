@@ -20,8 +20,10 @@ from app.rag.multi_profile import (
     build_episode_profile,
     build_person_profile,
 )
+from sqlalchemy.orm.exc import NoResultFound
+
 from app.rag.profile import build_subject_profile
-from app.rag.schemas import SubjectProfileSource
+from app.rag.profile_source import SubjectProfileQuery
 from jobs.importer.db import upsert_episodes, upsert_relations, upsert_tags
 from jobs.importer.normalize import MAIN_CREDIT_ROLES, CharacterSummary, NormalizedSubject, PersonSummary
 from jobs.importer.storage import CoverResult
@@ -99,6 +101,8 @@ class ImportRepository:
         self._trusted_tag_min_count = trusted_tag_min_count if trusted_tag_min_count is not None else int(
             os.getenv("RAG_TRUSTED_TAG_MIN_COUNT", "100")
         )
+        # 读投影只有一份（app.rag.profile_source）：与 indexer 共用，否则 content_hash 会漂移。
+        self._profile_query = SubjectProfileQuery(session, trusted_tag_min_count=self._trusted_tag_min_count)
 
     def write_bundle(self, bundle: ImportBundle, index_version: str) -> ImportWriteResult:
         with self._session.begin():
@@ -132,8 +136,11 @@ class ImportRepository:
                 # 当关联 subject 在本地不存在时 upsert_relations 返回 False；
                 # 它有意保持旧集合不变。
                 upsert_relations(self._session, subject_id, list(bundle.relations))
+            profile_row = self._profile_query.read(subject_id)
+            if profile_row is None:
+                raise NoResultFound(f"subject {subject_id} 的 profile 投影读不到")
             profile = build_subject_profile(
-                self._profile_source(subject_id), self._embedding_model, self._embedding_dimensions
+                profile_row.source, self._embedding_model, self._embedding_dimensions
             )
             status = self._upsert_index_job(subject_id, index_version, profile.content_hash)
             # 为在线索引保留旧的 Subject 队列，同时为每个可检索实体
@@ -663,39 +670,6 @@ class ImportRepository:
             {"subject_id": subject_id, "active_names": active_names or ["__never_match__"]},
         )
 
-    def _profile_source(self, subject_id: int) -> SubjectProfileSource:
-        row = self._session.execute(
-            text(
-                "SELECT s.name AS title, s.summary, "
-                "(SELECT GROUP_CONCAT(name ORDER BY name SEPARATOR '\\n') FROM subject_alias WHERE subject_id=s.id AND source_active=1) AS aliases, "
-                "(SELECT GROUP_CONCAT(name ORDER BY name SEPARATOR '\\n') FROM subject_meta_tag WHERE subject_id=s.id AND source_active=1) AS meta_tags, "
-                "(SELECT GROUP_CONCAT(CONCAT(spc.role, '：', IFNULL(p.name, spc.name)) ORDER BY spc.sort_order, IFNULL(p.name, spc.name) SEPARATOR '\\n') FROM subject_person_credit spc LEFT JOIN person p ON p.id=spc.person_id WHERE spc.subject_id=s.id AND spc.source_active=1) AS credits, "
-                "(SELECT GROUP_CONCAT(CONCAT(sr.relation, '：', related.name) ORDER BY related.name SEPARATOR '\\n') "
-                " FROM subject_relation sr JOIN subject related ON related.id=sr.related_subject_id WHERE sr.subject_id=s.id) AS relations "
-                "FROM subject s WHERE s.id=:subject_id"
-            ),
-            {"subject_id": subject_id},
-        ).mappings().one()
-        trusted = self._session.execute(
-            text(
-                "SELECT current_tag.name FROM subject_tag current_tag JOIN "
-                "(SELECT name, COUNT(DISTINCT subject_id) AS coverage, SUM(count) AS total_count FROM subject_tag GROUP BY name) stats "
-                "ON stats.name=current_tag.name WHERE current_tag.subject_id=:subject_id "
-                "AND CHAR_LENGTH(current_tag.name)<=24 AND stats.coverage>=3 AND stats.total_count>=:min_count "
-                "ORDER BY current_tag.name"
-            ),
-            {"subject_id": subject_id, "min_count": self._trusted_tag_min_count},
-        ).scalars().all()
-        return SubjectProfileSource(
-            title=row["title"],
-            summary=row["summary"] or "",
-            aliases=_split_values(row["aliases"]),
-            meta_tags=_split_values(row["meta_tags"]),
-            trusted_tags=tuple(trusted),
-            credits=_split_values(row["credits"]),
-            relations=_split_values(row["relations"]),
-        )
-
     def _upsert_search_index_job(
         self,
         entity_kind: EntityKind,
@@ -801,10 +775,6 @@ class ImportRepository:
             },
         )
         return "PENDING"
-
-
-def _split_values(value: str | None) -> tuple[str, ...]:
-    return tuple(item for item in (value or "").split("\n") if item)
 
 
 def _json_values(value: object) -> tuple[str, ...]:

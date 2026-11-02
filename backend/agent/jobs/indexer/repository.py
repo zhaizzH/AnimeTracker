@@ -7,6 +7,9 @@ import re
 from typing import Any, Callable
 
 from sqlalchemy import text
+from sqlalchemy.orm.exc import NoResultFound
+
+from app.rag.profile_source import SubjectProfileQuery
 
 
 MAX_ATTEMPTS = 5
@@ -61,6 +64,8 @@ class IndexJobRepository:
         self._trusted_tag_min_count = trusted_tag_min_count if trusted_tag_min_count is not None else int(
             os.getenv("RAG_TRUSTED_TAG_MIN_COUNT", "100")
         )
+        # 读投影只有一份（app.rag.profile_source）：与 importer 共用，否则 content_hash 会漂移。
+        self._profile_query = SubjectProfileQuery(session, trusted_tag_min_count=self._trusted_tag_min_count)
 
     def claim_batch(self, index_version: str, limit: int) -> list[IndexJob]:
         if not index_version:
@@ -119,53 +124,31 @@ class IndexJobRepository:
         return jobs
 
     def load_subject(self, job: IndexJob) -> IndexSubject:
+        """索引只面向可检索条目：type/nsfw 门控在这里显式声明，不再藏在 SQL 尾巴里。"""
         with self._session.begin():
-            row = self._session.execute(
-                text(
-                    "SELECT s.id AS subject_id, s.name AS title, s.summary, "
-                    "(SELECT GROUP_CONCAT(name ORDER BY name SEPARATOR '\\n') FROM subject_alias WHERE subject_id=s.id AND source_active=1) AS aliases, "
-                    "(SELECT GROUP_CONCAT(name ORDER BY name SEPARATOR '\\n') FROM subject_meta_tag WHERE subject_id=s.id AND source_active=1) AS meta_tags, "
-                    "(SELECT GROUP_CONCAT(CONCAT(spc.role, '：', IFNULL(p.name, spc.name)) ORDER BY spc.sort_order, IFNULL(p.name, spc.name) SEPARATOR '\\n') FROM subject_person_credit spc LEFT JOIN person p ON p.id=spc.person_id WHERE spc.subject_id=s.id AND spc.source_active=1) AS credits, "
-                    "(SELECT GROUP_CONCAT(CONCAT(sr.relation, '：', related.name) ORDER BY related.name SEPARATOR '\\n') "
-                    "FROM subject_relation sr JOIN subject related ON related.id=sr.related_subject_id WHERE sr.subject_id=s.id) AS relations, "
-                    "YEAR(s.air_date) AS year, QUARTER(s.air_date) AS quarter, s.score, s.rating_total, s.collection_total, "
-                    "CASE "
-                    "WHEN s.air_date IS NULL THEN 'unknown' "
-                    "WHEN s.air_date > CURDATE() THEN 'upcoming' "
-                    "WHEN EXISTS (SELECT 1 FROM episode e WHERE e.subject_id=s.id AND e.status='NA') THEN 'airing' "
-                    "ELSE 'finished' "
-                    "END AS air_status, "
-                    "s.type, s.nsfw FROM subject s WHERE s.id=:subject_id AND s.type=2 AND s.nsfw=0"
-                ),
-                {"subject_id": job.subject_id},
-            ).mappings().one()
-            trusted = self._session.execute(
-                text(
-                    "SELECT current_tag.name FROM subject_tag current_tag JOIN "
-                    "(SELECT name, COUNT(DISTINCT subject_id) AS coverage, SUM(count) AS total_count FROM subject_tag GROUP BY name) stats "
-                    "ON stats.name=current_tag.name WHERE current_tag.subject_id=:subject_id "
-                    "AND CHAR_LENGTH(current_tag.name)<=24 AND stats.coverage>=3 AND stats.total_count>=:min_count "
-                    "ORDER BY current_tag.name"
-                ),
-                {"subject_id": job.subject_id, "min_count": self._trusted_tag_min_count},
-            ).scalars().all()
+            row = self._profile_query.read(job.subject_id, indexable_only=True)
+        if row is None:
+            # 保持既有失败语义：调用方按「实体已不存在/不可索引」处理，不重试。
+            raise NoResultFound(f"subject {job.subject_id} 不可索引或不存在")
+        source = row.source
+        meta = row.meta
         return IndexSubject(
-            int(row["subject_id"]),
-            str(row["title"] or ""),
-            str(row["summary"] or ""),
-            _split(row["aliases"]),
-            _split(row["meta_tags"]),
-            tuple(str(item) for item in trusted),
-            _split(row["credits"]),
-            _split(row["relations"]),
-            _optional_int(row["year"]),
-            _optional_int(row["quarter"]),
-            _optional_float(row["score"]),
-            _optional_int(row["rating_total"]),
-            _optional_int(row["collection_total"]),
-            str(row["air_status"] or "unknown"),
-            int(row["type"]),
-            bool(row["nsfw"]),
+            subject_id=row.subject_id,
+            title=source.title,
+            summary=source.summary,
+            aliases=source.aliases,
+            meta_tags=source.meta_tags,
+            trusted_tags=source.trusted_tags,
+            credits=source.credits,
+            relations=source.relations,
+            year=meta.year,
+            quarter=meta.quarter,
+            score=meta.score,
+            rating_total=meta.rating_total,
+            collection_total=meta.collection_total,
+            air_status=meta.air_status,
+            type=meta.type,
+            nsfw=meta.nsfw,
         )
 
     def upsert_search_document(self, job: IndexJob, subject: IndexSubject, profile: Any) -> None:
@@ -282,18 +265,6 @@ def _error_details(error: Exception) -> tuple[str, str]:
     message = re.sub(r"(?i)\b(?:password|passwd|pwd|token|api[_-]?key)\s*[:=]\s*[^\s,;]+", "***", message)
     message = re.sub(r"//[^@/\s]*:[^@/\s]+@", "//***:***@", message)
     return type(error).__name__[:64], f"{type(error).__name__}: {message}"[:512]
-
-
-def _split(value: object) -> tuple[str, ...]:
-    return tuple(item for item in str(value or "").split("\n") if item)
-
-
-def _optional_int(value: object) -> int | None:
-    return None if value is None else int(value)
-
-
-def _optional_float(value: object) -> float | None:
-    return None if value is None else float(value)
 
 
 def _datetime_seconds(value: datetime) -> datetime:
