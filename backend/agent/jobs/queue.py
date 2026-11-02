@@ -58,6 +58,14 @@ POLICIES: dict[str, JobPolicy] = {
         job_type="RAG_INDEX",
         lease_expired_message="index worker lease expired",
     ),
+    "ENTITY_DETAIL": JobPolicy(
+        job_type="ENTITY_DETAIL",
+        lease_expired_message="backfill worker lease expired",
+        # ADR 0009：只有这一种 type 把 next_retry_at IS NULL 当作「解除暂停、立即可领」。
+        null_retry_claimable=True,
+        # 回填不按索引版本分域。
+        scoped_by_index_version=False,
+    ),
     "SEARCH_INDEX": JobPolicy(
         job_type="SEARCH_INDEX",
         lease_expired_message="search index worker lease expired",
@@ -326,6 +334,81 @@ class JobQueue:
             )
         return claimed
 
+    def enqueue_detail(
+        self, policy: JobPolicy, *, entity_kind: str, entity_id: int, payload: str
+    ) -> None:
+        """回填入队：已存在则只刷新 payload（幂等）。"""
+        now = self._now().replace(microsecond=0)
+        self._session.execute(
+            text(
+                "INSERT INTO job "
+                "(type, entity_kind, entity_id, index_version, content_hash, status, attempts, "
+                "payload_json, created_at, updated_at) "
+                "VALUES (:job_type, :entity_kind, :entity_id, '', '', 'PENDING', 0, :payload, :now, :now) "
+                "ON DUPLICATE KEY UPDATE payload_json=:payload, updated_at=:now"
+            ),
+            {
+                "job_type": policy.job_type,
+                "entity_kind": entity_kind,
+                "entity_id": entity_id,
+                "payload": payload,
+                "now": now,
+            },
+        )
+
+    def pause(self, policy: JobPolicy, *, entity_kind: str | None = None) -> int:
+        """暂停：把待办任务的 next_retry_at 推到远未来，状态仍是 PENDING。"""
+        now = self._now().replace(microsecond=0)
+        where = "type=:job_type AND status IN ('PENDING', 'FAILED')"
+        params: dict[str, Any] = {"job_type": policy.job_type, "far": now + timedelta(days=365), "now": now}
+        if entity_kind is not None:
+            where += " AND entity_kind=:kind"
+            params["kind"] = entity_kind
+        result = self._session.execute(
+            text(f"UPDATE job SET next_retry_at=:far, updated_at=:now WHERE {where}"), params
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    def resume(self, policy: JobPolicy, *, entity_kind: str | None = None) -> int:
+        """恢复：把被推迟的 next_retry_at 清成 NULL —— 对本 type 而言就是「立即可领」。"""
+        now = self._now().replace(microsecond=0)
+        where = "type=:job_type AND status IN ('PENDING', 'FAILED') AND next_retry_at > :now"
+        params: dict[str, Any] = {"job_type": policy.job_type, "now": now}
+        if entity_kind is not None:
+            where += " AND entity_kind=:kind"
+            params["kind"] = entity_kind
+        result = self._session.execute(
+            text(f"UPDATE job SET next_retry_at=NULL, updated_at=:now WHERE {where}"), params
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    def status_counts(self, policy: JobPolicy) -> dict[str, int]:
+        rows = self._session.execute(
+            text("SELECT status, COUNT(*) AS cnt FROM job WHERE type=:job_type GROUP BY status"),
+            {"job_type": policy.job_type},
+        ).mappings().all()
+        return {str(row["status"]): int(row["cnt"]) for row in rows}
+
+    def failure_reasons(self, policy: JobPolicy, *, limit: int = 20) -> list[tuple[str, int]]:
+        rows = self._session.execute(
+            text(
+                "SELECT last_error_code, COUNT(*) AS cnt FROM job "
+                "WHERE type=:job_type AND status IN ('FAILED', 'ABANDONED') "
+                "AND last_error_code IS NOT NULL GROUP BY last_error_code ORDER BY cnt DESC LIMIT :limit"
+            ),
+            {"job_type": policy.job_type, "limit": limit},
+        ).mappings().all()
+        return [(str(row["last_error_code"]), int(row["cnt"])) for row in rows]
+
+    def entity_of(self, policy: JobPolicy, job_id: int) -> tuple[str, int] | None:
+        row = self._session.execute(
+            text("SELECT entity_kind, entity_id FROM job WHERE id=:id AND type=:job_type"),
+            {"id": job_id, "job_type": policy.job_type},
+        ).mappings().first()
+        if row is None:
+            return None
+        return str(row["entity_kind"]), int(row["entity_id"])
+
     def attempts_of(self, policy: JobPolicy, job_id: int) -> tuple[int, int] | None:
         """读一条待判定的任务的重试额度；读不到说明它已不归我（状态已被回收）。"""
         row = self._session.execute(
@@ -400,6 +483,15 @@ class Lease:
         return self._execute(
             f"status='COMPLETED', finished_at=:now, next_retry_at=NULL, {clears}updated_at=:now",
             {"now": now},
+        )
+
+    def checkpoint(self, payload: str) -> bool:
+        """把断点写进 payload_json，供下次续跑。"""
+        now = self.queue._now().replace(microsecond=0)
+        return self._execute(
+            "payload_json=JSON_SET(COALESCE(payload_json, JSON_OBJECT()), "
+            "'$.checkpoint_json', CAST(:checkpoint AS JSON)), updated_at=:now",
+            {"checkpoint": payload, "now": now},
         )
 
     def fail(self, *, code: str, message: str) -> bool:

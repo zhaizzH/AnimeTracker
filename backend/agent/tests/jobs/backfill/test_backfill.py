@@ -28,6 +28,9 @@ class _Result:
     def one(self):
         return self._mappings_result[0] if self._mappings_result else {}
 
+    def first(self):
+        return self._mappings_result[0] if self._mappings_result else None
+
     def all(self):
         return self._mappings_result
 
@@ -132,9 +135,11 @@ class TestEntityDetailJobRepository:
         """
         session = _Session(claim_rows=[])
         EntityDetailJobRepository(session).claim_batch(5)
-        claim_sql = next(sql for sql, _ in session.calls if "FOR UPDATE SKIP LOCKED" in sql)
+        claim_sql, claim_params = next(
+            (sql, params) for sql, params in session.calls if "FOR UPDATE SKIP LOCKED" in sql
+        )
         assert "next_retry_at IS NULL OR next_retry_at <= :now" in claim_sql
-        assert "type='ENTITY_DETAIL'" in claim_sql
+        assert claim_params["job_type"] == "ENTITY_DETAIL"
 
     def test_claim_batch_zero_size(self):
         session = _Session()

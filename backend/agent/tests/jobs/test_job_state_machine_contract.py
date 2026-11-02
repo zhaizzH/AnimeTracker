@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from datetime import datetime
 
-import pytest
 
 from jobs.backfill.repository import EntityDetailJobRepository
 from jobs.indexer.repository import IndexJobRepository
@@ -169,10 +168,16 @@ def test_rag_exhausted_is_abandoned():
     assert params["exhausted"] == "ABANDONED"
 
 
-@pytest.mark.xfail(strict=True, reason="待 job-queue-entity-detail：晚到的 worker 不应把已回收的任务标成完成")
-def test_entity_detail_complete_should_reject_stale_lease():
+def test_entity_detail_complete_rejects_stale_lease():
+    """迟到的 worker 不得把已回收的任务标成完成（2026-11-02 起有围栏）。"""
     # UPDATE 影响 0 行 = 租约已被回收；此时不得再改实体状态。
     session = _Session(update_rowcount=0, single_row={"entity_kind": "PERSON", "entity_id": 7})
-    result = EntityDetailJobRepository(session, now=lambda: _NOW).mark_completed(1, source_hash="h")
+    result = EntityDetailJobRepository(session, now=lambda: _NOW).mark_completed(
+        1, source_hash="h", lease_updated_at=_NOW
+    )
 
     assert result is False
+    # 只断返回值会被「SQL 里根本没有围栏」骗过：必须同时钉住租约令牌进了 WHERE。
+    fenced = [params for _, params in session.writes() if "lease_updated_at" in params]
+    assert fenced, "终态写入必须带租约令牌"
+    assert all(p["lease_updated_at"] == _NOW for p in fenced)

@@ -101,7 +101,7 @@ class BackfillWorker:
         ).scalar()
         if existing == source_hash:
             # 数据未变化，直接标记完成
-            self._repo.mark_completed(job.id, source_hash=source_hash)
+            self._repo.mark_completed(job.id, source_hash=source_hash, lease_updated_at=job.claimed_at)
             return
 
         # 规范化并写入详情
@@ -141,7 +141,7 @@ class BackfillWorker:
             job.id,
             {"sourceId": job.source_id, "sourceHash": source_hash, "entityKind": "PERSON"},
         )
-        self._repo.mark_completed(job.id, source_hash=source_hash)
+        self._repo.mark_completed(job.id, source_hash=source_hash, lease_updated_at=job.claimed_at)
 
     def _backfill_character(self, job: DetailJob) -> None:
         """获取 Character 详情并幂等写入。"""
@@ -155,7 +155,7 @@ class BackfillWorker:
             {"id": job.entity_id},
         ).scalar()
         if existing == source_hash:
-            self._repo.mark_completed(job.id, source_hash=source_hash)
+            self._repo.mark_completed(job.id, source_hash=source_hash, lease_updated_at=job.claimed_at)
             return
 
         infobox = raw.get("infobox") or []
@@ -187,7 +187,7 @@ class BackfillWorker:
             job.id,
             {"sourceId": job.source_id, "sourceHash": source_hash, "entityKind": "CHARACTER"},
         )
-        self._repo.mark_completed(job.id, source_hash=source_hash)
+        self._repo.mark_completed(job.id, source_hash=source_hash, lease_updated_at=job.claimed_at)
 
     def _replace_person_aliases(self, person_id: int, aliases: list[str]) -> None:
         """replace-set 写入 person_alias。"""
