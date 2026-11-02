@@ -41,10 +41,29 @@ const STREAM_BODY =
 const log = (msg) => process.stdout.write(`${msg}\n`);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// CI 里「跳过」等于守卫没跑却绿灯，必须变红。本地保持 SKIP/0，别让人被环境挡住。
+const STRICT = process.env.CI_STRICT === '1';
+
 /** 跳过不是通过：文案必须显眼，否则环境没齐时脚本看着像绿了。 */
 function skip(reason) {
+  if (STRICT) {
+    log(`FAIL ${reason}（CI_STRICT=1，跳过视为失败）`);
+    return 1;
+  }
   log(`SKIP ${reason}`);
   return 0;
+}
+
+// 失败时才打印的证据缓冲。成功时保持输出干净。
+const consoleLines = [];
+const requestLines = [];
+const CONSOLE_LIMIT = 30;
+
+function textOf(arg) {
+  if (!arg) return '';
+  if (arg.value !== undefined) return String(arg.value);
+  if (arg.description) return arg.description;
+  return arg.type ?? '';
 }
 
 // ── Chrome ─────────────────────────────────────────────────────────────
@@ -56,6 +75,7 @@ function findChrome() {
     'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
   ].filter(Boolean);
@@ -71,6 +91,8 @@ async function launchChrome(exe) {
     '--no-default-browser-check',
     '--disable-extensions',
     '--disable-background-networking',
+    // GitHub runner 上 headless Chrome 常因 namespace 限制起不来；本地保持沙箱。
+    ...(process.env.CHROME_NO_SANDBOX === '1' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
     ...(HEADED ? [] : ['--headless=new']),
     'about:blank',
   ];
@@ -212,7 +234,8 @@ async function main() {
     return skip(`${BASE} 未启动 → 先跑 cd frontend && npm run dev:client`);
   }
 
-  const { wsUrl, cleanup } = await launchChrome(chrome);  const cdp = await Cdp.connect(wsUrl);
+  const { wsUrl, cleanup } = await launchChrome(chrome);
+  const cdp = await Cdp.connect(wsUrl);
   try {
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
@@ -220,6 +243,18 @@ async function main() {
 
     await cdp.send('Page.enable', {}, sessionId);
     await cdp.send('Runtime.enable', {}, sessionId);
+    await cdp.send('Log.enable', {}, sessionId);
+
+    const pushConsole = (line) => {
+      consoleLines.push(line);
+      if (consoleLines.length > CONSOLE_LIMIT) consoleLines.shift();
+    };
+    cdp.on('Runtime.consoleAPICalled', ({ type, args }) => {
+      pushConsole(`[console.${type}] ${args.map(textOf).join(' ')}`);
+    });
+    cdp.on('Log.entryAdded', ({ entry }) => {
+      if (entry?.text) pushConsole(`[${entry.level}] ${entry.text}`);
+    });
 
     let intercepted = 0;
     cdp.on('Fetch.requestPaused', async ({ requestId, request }) => {
@@ -230,6 +265,7 @@ async function main() {
       }
       intercepted += 1;
       const [status, contentType, body] = synthesize(request.method, pathname);
+      requestLines.push(`${request.method} ${pathname} -> ${status}`);
       await cdp.send('Fetch.fulfillRequest', {
         requestId,
         responseCode: status,
@@ -314,6 +350,12 @@ function report(failures) {
     return 0;
   }
   for (const line of failures) log(line);
+  log(`--- 页面 console（最后 ${consoleLines.length} 条）---`);
+  if (consoleLines.length === 0) log('  （空：页面没有输出，或拦截前就退出了）');
+  for (const line of consoleLines) log(`  ${line}`);
+  log(`--- 合成请求（${requestLines.length} 条）---`);
+  if (requestLines.length === 0) log('  （空：/api/client/* 一条都没被拦截）');
+  for (const line of requestLines) log(`  ${line}`);
   return 1;
 }
 

@@ -53,3 +53,38 @@ jobs:
         working-directory: backend/agent
       - run: uv run pytest
         working-directory: backend/agent
+
+  # 真浏览器守卫：nav-smoke 断言「agent 发起的导航不关浮层」。
+  # 单独成 job 而不是并进 frontend：失败原因域不同（浏览器 / dev server / 时序），
+  # 混在一起日志读不出是谁挂的。少见的 npm ci 多跑一遍换来清楚归因，两个 job 并行不吃总时长。
+  e2e-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      # runner 镜像自带 google-chrome，脚本的 findChrome() 已含 /usr/bin/google-chrome。
+      # 等不到端口时打印 vite 日志尾部，否则「起不来」在 CI 上只能看到空输出。
+      - name: start dev server
+        working-directory: frontend
+        run: |
+          npm run dev:client > /tmp/vite.log 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -sf http://localhost:5173/ > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "dev server 未在 60s 内就绪"
+          tail -30 /tmp/vite.log
+          exit 1
+      # CI_STRICT=1：这一条是本 job 存在的意义——脚本原本「没 Chrome 就 SKIP 且 exit 0」，
+      # 不收紧的话 CI 永远绿，守卫形同不存在。
+      - name: e2e nav smoke
+        env:
+          CI_STRICT: '1'
+          CHROME_NO_SANDBOX: '1'
+        run: node scripts/e2e/nav-smoke.mjs

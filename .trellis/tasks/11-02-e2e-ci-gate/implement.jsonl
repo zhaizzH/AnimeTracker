@@ -1,0 +1,3 @@
+{"file":".trellis/spec/guides/review-bar.md","reason":"本任务的验收靠变异验证：CI 必须真能拦住回归、SKIP 不许在 CI 里变绿，以及强制失败后证据要落地"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"环境事实不写进 spec：ci.yml 的步骤不在文档里复述，只给指针"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"确认新增 CI job 与前端既有 typecheck/test/build 门禁不重复、不冲突"}

@@ -49,6 +49,15 @@ passive effect，它比断言晚落地。等到 `⚡ 已跳转到` 出现再静�
 `expect(x).not.toBe(...)` 只在同一用例里先把 `x` 置成期望的正向状态后才有意义，
 否则测的是复位值而不是被测行为。详见 [前端质量门禁](../frontend/quality-guidelines.md)。
 
+### 守卫必须真的运行：CI 里的 SKIP 要翻成红
+
+**实际案例**（2026-11-02 retro）：`scripts/e2e/nav-smoke.mjs` 为了本地好用，环境没齐（无 Chrome / 服务未起）时
+`SKIP` 且 exit 0。接进 CI 时这是致命组合，因为 CI 本就不保证有浏览器——守卫存在但不跑，绿灯。
+
+判据：任何带「跳过」语义的检查，接入 CI 的同时就要有严格开关（本仓是 `CI_STRICT=1`），
+让跳过等于失败。**只接 CI 不收 SKIP，等于接了个永远绿的假守卫**——和变异不红是同一类失效，
+区别只在于失效发生在检查没跑，而不是检查跑错了。
+
 ## 判暂存范围不看摘要渲染
 
 用 `git diff --cached --stat` + `git diff --cached --name-only`。
