@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 import os
 import re
 from typing import Any, Callable
@@ -10,10 +10,13 @@ from sqlalchemy import text
 from sqlalchemy.orm.exc import NoResultFound
 
 from app.rag.profile_source import SubjectProfileQuery
+from jobs.queue import JobQueue, policy_for
 
 
-MAX_ATTEMPTS = 5
-RUNNING_LEASE_SECONDS = 15 * 60
+# 由 jobs/queue.py 的策略派生，避免同一组数字存在两份。
+_POLICY = policy_for("RAG_INDEX")
+MAX_ATTEMPTS = _POLICY.max_attempts
+RUNNING_LEASE_SECONDS = _POLICY.lease_seconds
 
 
 @dataclass(frozen=True)
@@ -66,62 +69,31 @@ class IndexJobRepository:
         )
         # 读投影只有一份（app.rag.profile_source）：与 importer 共用，否则 content_hash 会漂移。
         self._profile_query = SubjectProfileQuery(session, trusted_tag_min_count=self._trusted_tag_min_count)
+        # job 状态机只有一份（jobs/queue.py）；本类只做索引特有的投影。
+        self._queue = JobQueue(session, now=self._now)
+        self._policy = _POLICY
 
     def claim_batch(self, index_version: str, limit: int) -> list[IndexJob]:
         if not index_version:
             raise ValueError("index_version 不能为空")
         if limit < 1:
             return []
-        capped_limit = min(limit, 10)
-        now = _datetime_seconds(self._now())
+        scope = {"index_version": index_version}
         with self._session.begin():
-            self._session.execute(
-                text(
-                    "UPDATE job SET "
-                    "status='FAILED', "
-                    "last_error_code='LEASE_EXPIRED', last_error_message='index worker lease expired', "
-                    "next_retry_at=CASE WHEN attempts >= :max_attempts THEN NULL ELSE :now END, "
-                    "updated_at=:now WHERE type='RAG_INDEX' AND index_version=:index_version AND status='RUNNING' "
-                    "AND updated_at <= :lease_before"
-                ),
-                {
-                    "index_version": index_version,
-                    "max_attempts": MAX_ATTEMPTS,
-                    "now": now,
-                    "lease_before": now - timedelta(seconds=RUNNING_LEASE_SECONDS),
-                },
+            self._queue.reclaim_expired(self._policy, scope=scope)
+            rows = self._queue.claim(self._policy, limit=limit, scope=scope)
+        return [
+            IndexJob(
+                claimed.job_id,
+                int(claimed.row["entity_id"]),
+                str(claimed.row["index_version"]),
+                str(claimed.row["content_hash"]),
+                claimed.attempts,
+                self._policy.claimed_status,
+                claimed.lease_updated_at,
             )
-            rows = self._session.execute(
-                text(
-                    # FAILED 行只在 next_retry_at 到期后可再领；next_retry_at IS NULL
-                    # 表示终态（mark_failed / 退避耗尽的 mark_retry），不得当作"立即可领"，
-                    # 否则非可重试错误会无退避地重试到 max_attempts。
-                    "SELECT id, entity_id AS subject_id, index_version, content_hash, attempts "
-                    "FROM job WHERE type='RAG_INDEX' AND index_version=:index_version AND "
-                    "attempts < max_attempts AND (status = 'PENDING' OR (status = 'FAILED' "
-                    "AND next_retry_at <= :now)) "
-                    "ORDER BY id LIMIT :limit FOR UPDATE SKIP LOCKED"
-                ),
-                {"index_version": index_version, "now": now, "limit": capped_limit},
-            ).mappings().all()
-            jobs: list[IndexJob] = []
-            for row in rows:
-                attempts = int(row["attempts"]) + 1
-                job_id = int(row["id"])
-                self._session.execute(
-                    text(
-                        "UPDATE job SET status='RUNNING', attempts=:attempts, "
-                        "next_retry_at=NULL, updated_at=:now WHERE id=:id"
-                    ),
-                    {"id": job_id, "attempts": attempts, "now": now},
-                )
-                jobs.append(
-                    IndexJob(
-                        job_id, int(row["subject_id"]), str(row["index_version"]), str(row["content_hash"]),
-                        attempts, "RUNNING", now,
-                    )
-                )
-        return jobs
+            for claimed in rows
+        ]
 
     def load_subject(self, job: IndexJob) -> IndexSubject:
         """索引只面向可检索条目：type/nsfw 门控在这里显式声明，不再藏在 SQL 尾巴里。"""
@@ -193,70 +165,40 @@ class IndexJobRepository:
         """在独立短事务中续租；未匹配说明所有权已被回收。"""
         if lease_updated_at is None:
             return None
-        now = _datetime_seconds(self._now())
         session = self._lease_session_factory() if self._lease_session_factory is not None else self._session
         try:
             with session.begin():
-                result = session.execute(
-                    text(
-                        "UPDATE job SET updated_at=:now WHERE id=:id AND type='RAG_INDEX' AND status='RUNNING' "
-                        "AND updated_at=:lease_updated_at"
-                    ),
-                    {"id": job_id, "now": now, "lease_updated_at": lease_updated_at},
+                lease = JobQueue(session, now=self._now).lease(
+                    self._policy, job_id=job_id, lease_updated_at=lease_updated_at
                 )
-            return now if _updated(result) else None
+                return lease.touch()
         finally:
             if self._lease_session_factory is not None:
                 session.close()
 
     def mark_indexed(self, job_id: int, *, lease_updated_at: datetime | None) -> bool:
-        now = _datetime_seconds(self._now())
+        if lease_updated_at is None:
+            return False
         with self._session.begin():
-            result = self._session.execute(
-                text(
-                    "UPDATE job SET status='COMPLETED', finished_at=:now, next_retry_at=NULL, "
-                    "last_error_code=NULL, last_error_message=NULL, updated_at=:now WHERE id=:id "
-                    "AND type='RAG_INDEX' AND status='RUNNING' AND updated_at=:lease_updated_at"
-                ),
-                {"id": job_id, "now": now, "lease_updated_at": lease_updated_at},
-            )
-        return _updated(result)
+            return self._queue.lease(self._policy, job_id=job_id, lease_updated_at=lease_updated_at).complete()
 
     def mark_retry(self, job_id: int, *, attempts: int, error: Exception, lease_updated_at: datetime | None) -> bool:
-        now = _datetime_seconds(self._now())
+        if lease_updated_at is None:
+            return False
         code, message = _error_details(error)
-        if attempts >= MAX_ATTEMPTS:
-            retry_at = None
-        else:
-            retry_at = now + timedelta(seconds=min(3600, 2**attempts * 30))
         with self._session.begin():
-            result = self._session.execute(
-                text(
-                    "UPDATE job SET status='FAILED', last_error_code=:code, last_error_message=:message, "
-                    "next_retry_at=:next_retry_at, updated_at=:now WHERE id=:id "
-                    "AND type='RAG_INDEX' AND status='RUNNING' AND updated_at=:lease_updated_at"
-                ),
-                {
-                    "id": job_id, "code": code, "message": message,
-                    "next_retry_at": retry_at, "now": now, "lease_updated_at": lease_updated_at,
-                },
+            return self._queue.lease(self._policy, job_id=job_id, lease_updated_at=lease_updated_at).retry(
+                attempts=attempts, code=code, message=message
             )
-        return _updated(result)
 
     def mark_failed(self, job_id: int, *, error: Exception, lease_updated_at: datetime | None) -> bool:
-        now = _datetime_seconds(self._now())
+        if lease_updated_at is None:
+            return False
         code, message = _error_details(error)
         with self._session.begin():
-            result = self._session.execute(
-                text(
-                    "UPDATE job SET status='FAILED', last_error_code=:code, last_error_message=:message, "
-                    "next_retry_at=NULL, updated_at=:now WHERE id=:id "
-                    "AND type='RAG_INDEX' AND status='RUNNING' AND updated_at=:lease_updated_at"
-                ),
-                {"id": job_id, "code": code, "message": message, "now": now, "lease_updated_at": lease_updated_at},
+            return self._queue.lease(self._policy, job_id=job_id, lease_updated_at=lease_updated_at).fail(
+                code=code, message=message
             )
-        return _updated(result)
-
 
 def _error_details(error: Exception) -> tuple[str, str]:
     message = re.sub(r"[\x00-\x1f\x7f]", " ", str(error))
@@ -271,6 +213,3 @@ def _datetime_seconds(value: datetime) -> datetime:
     return value.replace(microsecond=0)
 
 
-def _updated(result: object) -> bool:
-    rowcount = getattr(result, "rowcount", None)
-    return rowcount is None or rowcount == 1

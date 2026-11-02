@@ -84,13 +84,15 @@ def _param(session: _Session, key: str):
 class TestLeasedStatusWord:
     """三种 type 今天用不同的状态字表示「被认领」。JobQueue 迁移时必须先兼容再统一。"""
 
-    def test_rag_index_claims_as_running(self):
+    def test_rag_index_claims_as_claimed(self):
+        """2026-11-02 起统一为 CLAIMED（旧行仍可能是 RUNNING，靠 claimed_statuses 兼容读取）。"""
         session = _Session(claim_rows=[
-            {"id": 1, "subject_id": 42, "index_version": "v1", "content_hash": "h", "attempts": 0},
+            {"id": 1, "entity_id": 42, "index_version": "v1", "content_hash": "h", "attempts": 0},
         ])
         IndexJobRepository(session, now=lambda: _NOW).claim_batch("v1", 5)
 
-        assert "'RUNNING'" in session.writes()[0][0]
+        claim_write = next(params for _, params in session.writes() if "claimed_status" in params)
+        assert claim_write["claimed_status"] == "CLAIMED"
 
     def test_search_index_claims_as_claimed(self):
         session = _Session(claim_rows=[
@@ -127,14 +129,17 @@ class TestEntityDetailKeepsNullClaimable:
         assert "next_retry_at IS NULL" not in session.claim_sql()
 
 
-@pytest.mark.xfail(strict=True, reason="待 job-queue-rag：RAG_INDEX 次数耗尽应写 ABANDONED，而不是停在 FAILED")
-def test_rag_exhausted_should_be_abandoned():
-    session = _Session(rowcount=1)
+def test_rag_exhausted_is_abandoned():
+    """`FAILED` 只表示「还有重试配额」；耗尽后必须是 ABANDONED。"""
+    session = _Session(update_rowcount=1)
     IndexJobRepository(session, now=lambda: _NOW).mark_retry(
         1, attempts=5, error=RuntimeError("boom"), lease_updated_at=_NOW,
     )
 
-    assert "ABANDONED" in session.writes()[0][0]
+    sql, params = session.writes()[0]
+    # 钉住 SQL 真的用了这个参数：只断 params 会被「SQL 仍写 FAILED」骗过。
+    assert "status=:exhausted" in sql
+    assert params["exhausted"] == "ABANDONED"
 
 
 @pytest.mark.xfail(strict=True, reason="待 job-queue-entity-detail：晚到的 worker 不应把已回收的任务标成完成")

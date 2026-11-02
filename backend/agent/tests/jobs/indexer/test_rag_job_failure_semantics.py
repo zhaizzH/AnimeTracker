@@ -68,6 +68,10 @@ def _claim_sql(session: _FakeSession) -> str:
     return next(sql for sql, _ in session.calls if "FOR UPDATE SKIP LOCKED" in sql)
 
 
+def _claim_params(session: _FakeSession) -> dict:
+    return next(params for sql, params in session.calls if "FOR UPDATE SKIP LOCKED" in sql)
+
+
 class TestTerminalFailureIsNotReclaimable:
     def test_claim_predicate_rejects_null_next_retry_at(self):
         """claim 谓词不得把 `next_retry_at IS NULL` 当作可领。
@@ -88,7 +92,8 @@ class TestTerminalFailureIsNotReclaimable:
         session = _FakeSession()
         _repo(session).claim_batch("v1", 10)
 
-        assert "type='RAG_INDEX'" in _claim_sql(session)
+        # type 现在是绑定参数（jobs/queue.py 统一拼 SQL），语义不变：必须锁死在本队列。
+        assert _claim_params(session)["job_type"] == "RAG_INDEX"
 
     def test_mark_failed_writes_terminal_null_retry(self):
         session = _FakeSession()
@@ -105,8 +110,8 @@ class TestRetryBackoff:
         _repo(session).mark_retry(1, attempts=1, error=RuntimeError("boom"), lease_updated_at=_NOW)
 
         _, values = session.calls[-1]
-        assert values["next_retry_at"] is not None
-        assert values["next_retry_at"] > _NOW, "可重试失败必须退避，不能立即到期"
+        assert values["retry_at"] is not None
+        assert values["retry_at"] > _NOW, "可重试失败必须退避，不能立即到期"
 
     def test_mark_retry_exhausted_writes_terminal_null(self):
         session = _FakeSession()
@@ -114,8 +119,11 @@ class TestRetryBackoff:
             1, attempts=MAX_ATTEMPTS, error=RuntimeError("boom"), lease_updated_at=_NOW
         )
 
-        _, values = session.calls[-1]
-        assert values["next_retry_at"] is None, "退避耗尽后应为终态"
+        sql, values = session.calls[-1]
+        assert "retry_at" not in values, "退避耗尽后不得再排重试时间"
+        # 只断参数值会被「SQL 仍写死 FAILED」的实现骗过：必须同时钉住 SQL 引用了这个参数。
+        assert "status=:exhausted" in sql
+        assert values["exhausted"] == "ABANDONED", "耗尽后的终态是 ABANDONED，FAILED 只表示还有配额"
 
 
 class TestLeaseRecovery:
@@ -128,22 +136,24 @@ class TestLeaseRecovery:
         session = _FakeSession()
         _repo(session).claim_batch("v1", 10)
 
-        lease_sql = next(sql for sql, _ in session.calls if "LEASE_EXPIRED" in sql)
+        lease_sql, lease_params = next((sql, params) for sql, params in session.calls if "LEASE_EXPIRED" in sql)
         assert "next_retry_at=CASE WHEN attempts >= :max_attempts THEN NULL ELSE :now END" in lease_sql
-        assert "type='RAG_INDEX'" in lease_sql
+        assert lease_params["job_type"] == "RAG_INDEX"
 
 
 class TestClaimReturnsDueJobs:
-    def test_claimed_row_is_marked_running(self):
+    def test_claimed_row_is_marked_claimed(self):
+        """认领状态字统一为 CLAIMED（旧行可能是 RUNNING，靠 claimed_statuses 兼容读取）。"""
         session = _FakeSession(rows=[{
-            "id": 7, "subject_id": 42, "index_version": "v1", "content_hash": "abc", "attempts": 0,
+            "id": 7, "entity_id": 42, "index_version": "v1", "content_hash": "abc", "attempts": 0,
         }])
         jobs = _repo(session).claim_batch("v1", 10)
 
         assert len(jobs) == 1
         assert jobs[0].subject_id == 42
         assert jobs[0].attempts == 1
-        claim_update = next(
-            sql for sql, _ in session.calls if sql.startswith("UPDATE job SET status='RUNNING'")
+        assert jobs[0].status == "CLAIMED"
+        claim_params = next(
+            params for sql, params in session.calls if sql.startswith("UPDATE job SET status=:claimed_status")
         )
-        assert claim_update
+        assert claim_params["claimed_status"] == "CLAIMED"
