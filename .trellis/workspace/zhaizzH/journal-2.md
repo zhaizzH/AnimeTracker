@@ -337,3 +337,33 @@ Session summary was not supplied.
 ### Status
 
 [OK] **Completed**
+
+
+## Session 45: retro 落地：e2e 守卫接入 CI，SKIP 在 CI 里翻成红
+<!-- trellis-session: v=2 fp=e7a96c67a6ed2a15 -->
+
+**Date**: 2026-11-02
+**Task**: retro 落地：e2e 守卫接入 CI，SKIP 在 CI 里翻成红
+**Branch**: `main`
+
+### Summary
+
+Session summary was not supplied.
+
+### Main Changes
+
+- ci.yml 新增 e2e-browser job；nav-smoke 加 CI_STRICT/诊断；AGENTS.md 补指针；review-bar 补守卫规则
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ff807f1` | feat(ci): e2e 真浏览器守卫接入 CI，SKIP 变红 + 失败可诊断 |
+
+### Testing
+
+- [OK] 本地四态 + 模拟 CI 两步通过；runner 上待推送验证
+
+### Status
+
+[OK] **Completed**
