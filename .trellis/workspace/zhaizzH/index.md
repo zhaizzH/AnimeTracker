@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 43
-- **Last Active**: 2026-10-29
+- **Total Sessions**: 44
+- **Last Active**: 2026-11-02
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~115 | Active |
+| `journal-2.md` | ~339 | Active |
 | `journal-1.md` | ~1263 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 44 | 2026-11-02 | 真浏览器冒烟：CDP 断言 agent 导航不关浮层，变异假绿被抓住 | `0cd02bb7` | `main` |
 | 43 | 2026-10-29 | retro 收口：按路径暂存、否定断言先建基线 | `3024f514` | `main` |
 | 42 | 2026-10-29 | SSE 刷新成功但重放仍 401：置为未认证交 guard 跳登录页 | `58a03cec` | `main` |
 | 41 | 2026-10-29 | retro 收口：删手抄基线、审查证据要求、变异还原核对、journal 降阈值 | `3e8ff339` | `main` |

@@ -307,3 +307,33 @@ check 当时列为「备注，非偏差」（读代码判的）。已修：优�
 
 - 运维：线上 Redis 的 `agent:prompt:client_recommend_agent_prompt` 需同步 child 4 的 prompt 改动
 - 5 个任务可归档
+
+
+## Session 44: 真浏览器冒烟：CDP 断言 agent 导航不关浮层，变异假绿被抓住
+<!-- trellis-session: v=2 fp=7bd1c0adfc6dfcef -->
+
+**Date**: 2026-11-02
+**Task**: 真浏览器冒烟：CDP 断言 agent 导航不关浮层，变异假绿被抓住
+**Branch**: `main`
+
+### Summary
+
+Session summary was not supplied.
+
+### Main Changes
+
+- scripts/e2e/nav-smoke.mjs 新增；spec/guides/review-bar.md 补异步断言时序
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0cd02bb7` | test(e2e): CDP 真浏览器冒烟，断言 agent 导航不关浮层 |
+
+### Testing
+
+- [OK] node scripts/e2e/nav-smoke.mjs 三态通过；变异必红
+
+### Status
+
+[OK] **Completed**
