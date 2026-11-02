@@ -14,62 +14,30 @@ from __future__ import annotations
 from datetime import datetime
 
 from jobs.indexer.repository import IndexJobRepository, MAX_ATTEMPTS
+from tests.jobs._sql_stub import StubResult, StubSession
 
 _NOW = datetime(2026, 9, 3, 12, 0, 0)
 
 
-class _FakeResult:
-    def __init__(self, rowcount: int = 1):
-        self.rowcount = rowcount
-
-
-class _FakeMappingResult:
-    def __init__(self, rows: list[dict]):
-        self._rows = rows
-        self.rowcount = len(rows)
-
-    def mappings(self):
-        return self
-
-    def all(self):
-        return self._rows
-
-
-class _FakeSession:
-    def __init__(self, rows: list[dict] | None = None):
-        self.calls: list[tuple[str, dict]] = []
-        self._rows = rows or []
-
-    def begin(self):
-        return self
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
-    def execute(self, stmt, params=None):
-        sql = str(stmt.text) if hasattr(stmt, "text") else str(stmt)
-        self.calls.append((sql, params or {}))
-        if "FOR UPDATE SKIP LOCKED" in sql:
-            return _FakeMappingResult(self._rows)
-        return _FakeResult(1)
-
-    def close(self):
-        pass
+def _FakeSession(rows: list[dict] | None = None):
+    """认领语句返回预置行，其余写语句显式 rowcount=1。"""
+    claimed = list(rows or [])
+    return StubSession(
+        default=StubResult(rowcount=1),
+        responses={"FOR UPDATE SKIP LOCKED": StubResult(rows=claimed, rowcount=len(claimed))},
+    )
 
 
 def _repo(session: _FakeSession) -> IndexJobRepository:
     return IndexJobRepository(session, now=lambda: _NOW)
 
 
-def _claim_sql(session: _FakeSession) -> str:
-    return next(sql for sql, _ in session.calls if "FOR UPDATE SKIP LOCKED" in sql)
+def _claim_sql(session) -> str:
+    return session.sql_containing("FOR UPDATE SKIP LOCKED")[0]
 
 
-def _claim_params(session: _FakeSession) -> dict:
-    return next(params for sql, params in session.calls if "FOR UPDATE SKIP LOCKED" in sql)
+def _claim_params(session) -> dict:
+    return session.sql_containing("FOR UPDATE SKIP LOCKED")[1]
 
 
 class TestTerminalFailureIsNotReclaimable:
@@ -136,7 +104,7 @@ class TestLeaseRecovery:
         session = _FakeSession()
         _repo(session).claim_batch("v1", 10)
 
-        lease_sql, lease_params = next((sql, params) for sql, params in session.calls if "LEASE_EXPIRED" in sql)
+        lease_sql, lease_params = session.sql_containing("LEASE_EXPIRED")
         assert "next_retry_at=CASE WHEN attempts >= :max_attempts THEN NULL ELSE :now END" in lease_sql
         assert lease_params["job_type"] == "RAG_INDEX"
 

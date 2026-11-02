@@ -15,69 +15,27 @@ from datetime import datetime
 
 
 from jobs.backfill.repository import EntityDetailJobRepository
+from tests.jobs._sql_stub import StubResult, StubSession
 from jobs.indexer.repository import IndexJobRepository
 from jobs.indexer.search_repository import SearchIndexJobRepositoryImpl
 
 _NOW = datetime(2026, 11, 2, 12, 0, 0)
 
 
-class _Result:
-    def __init__(self, rowcount: int = 1, rows=None):
-        self.rowcount = rowcount
-        self._rows = rows or []
-
-    def mappings(self):
-        return self
-
-    def all(self):
-        return self._rows
-
-    def one(self):
-        return self._rows[0]
-
-
-class _Session:
-    """记录所有 SQL；claim 语句返回预置行，其余 UPDATE 返回可控 rowcount。"""
-
-    def __init__(self, claim_rows=None, update_rowcount=1, single_row=None):
-        self.calls: list[tuple[str, dict]] = []
-        self._claim_rows = claim_rows or []
-        self._update_rowcount = update_rowcount
-        self._single_row = single_row
-
-    def begin(self):
-        return self
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
-    def execute(self, stmt, params=None):
-        sql = str(stmt.text) if hasattr(stmt, "text") else str(stmt)
-        self.calls.append((sql, dict(params or {})))
-        if "FOR UPDATE SKIP LOCKED" in sql:
-            return _Result(rowcount=len(self._claim_rows), rows=self._claim_rows)
-        if "SELECT attempts, max_attempts FROM job" in sql or "SELECT entity_kind, entity_id FROM job" in sql:
-            return _Result(rows=[self._single_row or {}])
-        return _Result(rowcount=self._update_rowcount)
-
-    def close(self):
-        pass
-
-    def claim_sql(self) -> str:
-        return next(sql for sql, _ in self.calls if "FOR UPDATE SKIP LOCKED" in sql)
-
-    def writes(self) -> list[tuple[str, dict]]:
-        return [(sql, params) for sql, params in self.calls if sql.lstrip().upper().startswith("UPDATE JOB")]
-
-
-def _param(session: _Session, key: str):
-    for sql, params in session.writes():
-        if key in params:
-            return params[key]
-    raise AssertionError(f"没有任何 job 写入带参数 {key}")
+def _Session(*, claim_rows=None, update_rowcount=1, single_row=None):
+    """把各条 SQL 的返回值配好；绑定参数与 rowcount 由 StubSession 强制显式。"""
+    rows = list(claim_rows or [])
+    return StubSession(
+        default=StubResult(rowcount=update_rowcount),
+        responses={
+            "FOR UPDATE SKIP LOCKED": StubResult(rows=rows, rowcount=len(rows)),
+            "SELECT attempts, max_attempts": StubResult(
+                rows=[single_row or {"attempts": 5, "max_attempts": 5}]
+            ),
+            "SELECT entity_kind, entity_id": StubResult(rows=[single_row or {}]),
+            "LEASE_EXPIRED": StubResult(rowcount=update_rowcount),
+        },
+    )
 
 
 class TestLeasedStatusWord:
@@ -146,13 +104,13 @@ class TestEntityDetailKeepsNullClaimable:
         session = _Session()
         EntityDetailJobRepository(session, now=lambda: _NOW).claim_batch(5)
 
-        assert "next_retry_at IS NULL" in session.claim_sql()
+        assert "next_retry_at IS NULL" in session.sql_containing("FOR UPDATE SKIP LOCKED")[0]
 
     def test_rag_index_does_not_treat_null_as_claimable(self):
         session = _Session()
         IndexJobRepository(session, now=lambda: _NOW).claim_batch("v1", 5)
 
-        assert "next_retry_at IS NULL" not in session.claim_sql()
+        assert "next_retry_at IS NULL" not in session.sql_containing("FOR UPDATE SKIP LOCKED")[0]
 
 
 def test_rag_exhausted_is_abandoned():
