@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/agent-guidelines.md", "reason": "agent 侧契约与 Business 边界"}
+{"file": ".trellis/spec/backend/contract-tests.md", "reason": "契约测试范围"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端门禁"}
+{"file": ".trellis/spec/adr/0005-java-business-as-sole-agent-proxy-and-auth-boundary.md", "reason": "Business 是唯一代理与鉴权边界"}
+{"file": ".trellis/spec/adr/0011-evidence-fail-closed-authority-boundary.md", "reason": "证据回查 fail-closed"}

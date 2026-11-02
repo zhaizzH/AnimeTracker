@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping
 
+from app.adapters.business_envelope import items as envelope_items
+from app.adapters.business_envelope import index_version as envelope_index_version
 from app.shared.observability import log_event
 from app.rag.air_status import infer_air_status
 from app.rag.entity_resolution import is_error
@@ -12,29 +14,12 @@ from app.rag.seasons import SEASON_QUARTERS
 EvidenceLookup = Callable[..., dict | list]
 
 def items_of(response: Any) -> list[Any]:
-    if isinstance(response, Mapping):
-        if isinstance(response.get("items"), list):
-            return response["items"]
-        if isinstance(response.get("candidates"), list):
-            return response["candidates"]
-        if isinstance(response.get("content"), list):
-            return response["content"]
-        return []
-    if isinstance(response, list):
-        return response
-    return []
+    """薄委托：信封形状的解析统一在 app/adapters/business_envelope.py。"""
+    return envelope_items(response) or []
 
 def index_version(response: Any) -> str | None:
-    """从词法响应中提取业务侧发布指针。"""
-    if not isinstance(response, Mapping):
-        return None
-    value = response.get("indexVersion", response.get("index_version"))
-    if not isinstance(value, str) or not value.strip():
-        return None
-    value = value.strip()
-    if ":" in value or any(char.isspace() for char in value):
-        return None
-    return value
+    """从词法响应中提取业务侧发布指针（校验规则见 envelope.index_version）。"""
+    return envelope_index_version(response)
 
 def enrich_evidence(
     candidates: list[Any],

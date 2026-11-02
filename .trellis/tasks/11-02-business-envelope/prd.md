@@ -46,3 +46,29 @@
 ## 风险
 
 `for_user` 会改动 23 个调用点的签名。建议分两步：先加 `for_user` 并保留旧方法（expand），再逐目录迁移，最后删旧签名（contract）。这与 `job-queue` 的推进方式一致。
+
+## 实施记录 · 第 1 片（信封解析）
+
+- 新增 `app/adapters/business_envelope.py`：`items` / `is_error` / `error_message` / `index_version`，29 条用例。
+- 三处消费方改为委托（保留原函数名，行为契约不变）：`rag/authority.py` 的 `items_of` 与 `index_version`、`rag/entity_resolution.py` 的 `is_error`、`agent/client/actions/subject_resolution.py` 的 `_search_rows`，以及 `safe_resolved_subject_ids` 的行提取。
+- 键名优先级固定为 `items → candidates → content → data`（此前三处各不相同）。
+
+### 抓到的回归（测试拦下，未进主干）
+
+第一版 `items()` 统一返回 `[]`，于是 `safe_resolved_subject_ids` 分不清「形状畸形」与「空结果」：
+`{"message": "ok"}` 这类畸形响应被当成「没有结果」放行，**fail-closed 变成 fail-open**。
+`tests/rag/test_entity_filters.py::test_malformed_resolver_root_is_fail_closed` 当场转红。
+
+修正：`items()` 返回 `list | None`，`None` 表示**形状无法识别**，与「识别到但为空」的 `[]` 区分开。
+需要 fail-closed 的调用方判 `None`；只需要「有没有行」的调用方折成 `[]`。
+
+### 变异验证
+
+- `items()` 的 `return None` 改回 `return []` → 5 条用例转红（含 2 条 fail-closed）
+- 删掉 `entity_resolution` 里的 `if rows is None: return [], False` → 2 条转红
+
+### 剩下的片
+
+- `BusinessGateway.for_user(token)` 的 expand（加方法、保留旧签名）
+- 逐目录迁移 23 个调用点
+- contract：删掉每调用必传的 `token` 参数

@@ -26,6 +26,7 @@ from typing import Annotated, Any
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
+from app.adapters.business_envelope import items as envelope_items
 from app.agent.client.actions.title_normalizer import normalize_title  # noqa: F401 — re-export 兼容
 from app.agent.client.actions.candidate_matcher import (  # noqa: F401 — re-export 兼容
     dedup_ids,
@@ -293,14 +294,8 @@ def finalize_resolution(outcome: dict, user: UserInfo, *, preview_one, collectio
 
 
 def _search_rows(response: Any) -> list[dict]:
-    if isinstance(response, dict):
-        content = response.get("content")
-        rows = content if isinstance(content, list) else []
-    elif isinstance(response, list):
-        rows = response
-    else:
-        rows = []
-    return [row for row in rows if isinstance(row, dict)]
+    """信封形状的解析统一在 app/adapters/business_envelope.py。"""
+    return [row for row in (envelope_items(response) or []) if isinstance(row, dict)]
 
 
 def _selection_message(code: str | None) -> str:

@@ -3,12 +3,15 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping
 
+from app.adapters.business_envelope import is_error as envelope_is_error
+from app.adapters.business_envelope import items as envelope_items
 from app.rag.schemas import RetrievalQuery
 
 EntityResolveLookup = Callable[..., dict | list]
 
 def is_error(response: Any) -> bool:
-    return isinstance(response, Mapping) and bool(response.get("error"))
+    """薄委托：失败形状的判定统一在 app/adapters/business_envelope.py。"""
+    return envelope_is_error(response)
 
 def resolve_entity_subject_ids(
     query: RetrievalQuery,
@@ -64,12 +67,8 @@ def safe_resolved_subject_ids(response: Any) -> tuple[list[int], bool]:
             return [], False
         rows = response
     elif isinstance(response, Mapping):
-        rows = response.get("items")
+        rows = envelope_items(response)
         if rows is None:
-            rows = response.get("content")
-        if rows is None:
-            rows = response.get("data")
-        if not isinstance(rows, list):
             return [], False
     else:
         return [], False
