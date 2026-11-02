@@ -436,3 +436,35 @@ Session summary was not supplied.
 ### Status
 
 [OK] **Completed**
+
+---
+
+**Date**: 2026-11-02
+**Task**: 评审候选 #4 —— subject→profile 读投影收成一个查询
+**Branch**: `main`
+
+### Summary
+
+importer 与 indexer 各有一份 48 行逐字相同的 profile 读投影。两侧 content_hash 必须一致（indexer 拿它做重新入队判据），漂移的表现是无报错的无限重入队。收成 `SubjectProfileQuery`，门控变显式参数。
+
+### Main Changes
+
+- 新增 `app/rag/profile_source.py`；importer 删 `_profile_source`/`_split_values`，indexer 删 `load_subject` 里 48 行 SQL 与 `_split`/`_optional_*`
+- 契约测试 7 条 + 一条「repository 不得自带 GROUP_CONCAT」守卫（替换掉原来断言内部方法的过时用例）
+- offline-jobs 规范登记「profile 读投影只有一份」
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `33a7a2e` | refactor(backend): subject→profile 读投影收成一个查询 |
+
+### Testing
+
+- [OK] 940 passed，ruff 通过
+- [OK] 变异两条：门控另写投影、indexer 再塞 GROUP_CONCAT，各自转红后已还原
+- [！] 契约测试用桩 session，不经真实库：证明的是结构与门控等价，不是 SQL 在库上的等价
+
+### Status
+
+[OK] **Completed**
