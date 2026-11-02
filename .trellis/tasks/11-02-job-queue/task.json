@@ -1,0 +1,32 @@
+{
+  "id": "job-queue",
+  "name": "job-queue",
+  "title": "job 表状态机收进单一 JobQueue",
+  "description": "29 条 job SQL 摊在 4 个 repository，认领状态、终态语义与租约围栏各写一份。收成一个 JobQueue 模块，按 type 的策略参数保留 ADR 0009 的刻意差异。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "zhaizzH",
+  "assignee": "zhaizzH",
+  "createdAt": "2026-11-02",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-02-job-queue-characterization",
+    "11-02-job-queue-rag",
+    "11-02-job-queue-search",
+    "11-02-job-queue-entity-detail",
+    "11-02-job-queue-cleanup"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
