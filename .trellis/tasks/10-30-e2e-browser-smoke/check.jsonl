@@ -1,0 +1,2 @@
+{"file":".trellis/spec/guides/review-bar.md","reason":"审查判据：三处断言必须能杀掉变异、失败文案要指名现象；未复现的问题不报"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"确认新增 scripts/e2e 不触碰前端 typecheck/vitest 门禁，package.json 无 diff"}

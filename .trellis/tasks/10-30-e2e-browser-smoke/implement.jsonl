@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/agent-ui-actions.md","reason":"ui_action 事件的线上契约：meta.action/path/label 字段与本任务预置的 SSE 帧必须一致，否则测的是不存在的协议"}
+{"file":".trellis/spec/guides/review-bar.md","reason":"本任务唯一验收价值在「断言能杀掉变异」，以及用户可见文案必须观测不能读码推断"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"新增脚本不得破坏前端门禁；否定断言需先建正向基线，别名不适用时按文档改路径"}

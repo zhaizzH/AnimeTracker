@@ -18,11 +18,13 @@ jsdom 不做真实导航、不跑布局，测不出「`location.key` effect 把�
 
 ## Requirements
 
-- 新增 `scripts/e2e/nav-smoke.mjs`，零新依赖（只用 `ws` + 内置 `fetch`）
+- 新增 `scripts/e2e/nav-smoke.mjs`，零新依赖（Node 内置 `WebSocket` + `fetch`）
+- 服务端（LLM / Business / Agent）在 CDP `Fetch` 域被合成：鉴权与 agent 回复都是预置响应，
+  被测的是真浏览器里的客户端链路。合成表见 `design.md` D3
 - 流程：
   1. 连 CDP（`--remote-debugging-port`，或复用已开的调试端口）
   2. 打开 `http://localhost:5173/anime`
-  3. 注入登录态（`useAuthStore` 的 token/user；若 store 未暴露到 window，退化为调用登录 API 后写 cookie/store）
+  3. 注入登录态：CDP 合成 `POST /api/client/auth/refresh`（store 不挂 window，但鉴权走这条 cookie 端点）
   4. 打开浮层（点「打开 AI 助手」）
   5. 发一条「打开个人中心」
   6. **断言三件事**：`location.pathname === '/profile'`、`#agent-float-panel` 仍存在、出现 `⚡ 已跳转到`
@@ -31,11 +33,11 @@ jsdom 不做真实导航、不跑布局，测不出「`location.key` effect 把�
 
 ## Acceptance Criteria
 
-- [ ] `node scripts/e2e/nav-smoke.mjs` 在服务已起时**通过**，并打印三处断言的实际值
-- [ ] 把 `AIAssistantFloat` 的 `consumeAgentNavigation()` 分支去掉（变异），脚本**失败**且失败信息指名是「浮层被关掉」
-- [ ] 服务未起时以退出码 0 跳过，不报错
-- [ ] 不新增 npm 依赖（`package.json` 无 diff）
-- [ ] 不修改生产代码
+- [x] `node scripts/e2e/nav-smoke.mjs` 在服务已起时**通过**，并打印三处断言的实际值
+- [x] 把 `AIAssistantFloat` 的 `consumeAgentNavigation()` 分支去掉（变异），脚本**失败**且失败信息指名是「浮层被关掉」
+- [x] 服务未起时以退出码 0 跳过，不报错
+- [x] 不新增 npm 依赖（`package.json` 无 diff）
+- [x] 不修改生产代码
 
 ## Out of Scope
 
@@ -46,7 +48,8 @@ jsdom 不做真实导航、不跑布局，测不出「`location.key` effect 把�
 
 ## Notes
 
-- 登录态注入是**最大不确定点**：`useAuthStore` 是 zustand 内存 store，可能没挂到 `window`。
-  若注入不可行，改用「先调 `/api/client/auth/login` 拿 token，再在页面加载前用 CDP
-  `Page.addScriptToEvaluateOnNewDocument` 预置 store」——开工前先花 10 分钟探一次，别硬写。
-- 拿可用账号的路子在 `docs/agents/local-env.md`（注册要邮箱验证码，已挡死）。
+- **登录态不需要注入 store**（2026-10-30 已查证）：`useAuthStore` 确实没挂 `window`，但
+  `bootstrapAuth()` 打的是 `POST /api/client/auth/refresh`（cookie 鉴权），合成这一条响应即完成登录，
+  `ClientLayout` 的 `{user && <AIAssistantFloat />}` 才有东西可渲染。
+- 用内置 `WebSocket` 而非 `ws`：脚本在仓库根，`ws` 只在 `frontend/node_modules`，解析不到。
+  理由与取舍见 `design.md` D1。
