@@ -98,3 +98,31 @@
 
 - 逐目录迁移 23 个调用点（`app/agent/client/*`、`app/rag/*`）
 - contract：从 `BusinessGateway` 的方法签名删掉 `token`
+
+## 实施记录 · 第 3 片之一（collections 读取工具迁移）
+
+- `app/agent/client/collections.py` 的 4 个工具从 `business.request(..., token=user.token)` 改为
+  边界处 `business.for_user(user.token)` 绑定一次。
+- 契约测试白名单同步：`collections.py` 的 `51` → `53`（插入注释行导致下移）。这是本任务第二次因行号定位而红。
+
+### 迁移暴露的覆盖洞
+
+这 4 个工具**此前没有任何直接用例**。改完之后即使 token 绑错也不会红——所以本片先补
+`tests/agent/test_collection_read_tools.py`（7 条），再谈继续迁移。
+
+### 第一版测试是假绿
+
+第一版替身自己实现了 `for_user`，等于把被测的绑定逻辑替身掉：
+把 `HttpBusinessGateway.for_user` 改成 `BoundBusinessGateway(self, None)`，7 条用例仍然全绿。
+
+修正：替身继承真实 `HttpBusinessGateway`，只替换 `request`。改完后：
+- `for_user` 丢掉 token → 4 条转红
+- 某个调用点传错 token → 1 条转红
+
+> 一条行为等价、注定杀不掉的变异：「退回 `business.request(..., token=...)`」仍然绿——两条路径发出的
+> token 相同。本测试守的是「token 绑没绑上」，不是「有没有走 for_user」。这正是它该守的层级。
+
+### 剩余
+
+`app/agent/client/actions/*` 与 `app/agent/client/collections.py` 以外的 15 个调用点；每处迁移前先确认
+该工具有直接用例，没有就先补——否则与这次一样，改错也不会红。

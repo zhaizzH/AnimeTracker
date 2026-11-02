@@ -390,7 +390,7 @@ _WILDCARD_ALLOWED: set[tuple[str, int]] = {
     ("backend/agent/app/agent/client/actions/collection_progress.py", 35),  # /progress-preview/{id}/execute
     ("backend/agent/app/agent/client/actions/collection_state.py", 23),     # /collections/{id}
     ("backend/agent/app/agent/client/actions/wishlist.py", 82),             # /collections/{id}/wishlist
-    ("backend/agent/app/agent/client/collections.py", 51),                  # /collections/{id}
+    ("backend/agent/app/agent/client/collections.py", 53),                  # /collections/{id}
     ("backend/agent/app/agent/tools/subject_catalog.py", 11),               # /subjects/{id}
     ("backend/agent/app/agent/tools/subject_catalog.py", 20),               # /subjects/{id}/episodes
     ("backend/agent/app/agent/tools/subject_catalog.py", 50),               # /tags/{tag}/subjects

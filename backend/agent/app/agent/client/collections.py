@@ -38,7 +38,9 @@ def build_collection_read_tools(business: BusinessGateway):
         params = {"page": page, "size": size}
         if type:
             params["type"] = type
-        return business.request("GET", "/api/client/collections", params=params, token=user.token)
+        # 凭据在边界处绑定一次；下面的调用不再逐传 token。
+        api = business.for_user(user.token)
+        return api.request("GET", "/api/client/collections", params=params)
 
     @tool
     @tool_call_status(display_name="查看我的单部追番")
@@ -48,7 +50,7 @@ def build_collection_read_tools(business: BusinessGateway):
         err = _require_user(user)
         if err:
             return err
-        return business.request("GET", f"/api/client/collections/{subject_id}", token=user.token)
+        return business.for_user(user.token).request("GET", f"/api/client/collections/{subject_id}")
 
     @tool
     @tool_call_status(display_name="查看我的收藏统计")
@@ -57,7 +59,7 @@ def build_collection_read_tools(business: BusinessGateway):
         err = _require_user(user)
         if err:
             return err
-        return business.request("GET", "/api/client/collections/counts", token=user.token)
+        return business.for_user(user.token).request("GET", "/api/client/collections/counts")
 
     @tool
     @tool_call_status(display_name="获取我的观看画像")
@@ -67,7 +69,9 @@ def build_collection_read_tools(business: BusinessGateway):
         err = _require_user(user)
         if err:
             return err
-        data = business.request("GET", "/api/client/collections", params={"page": 1, "size": cap}, token=user.token)
+        data = business.for_user(user.token).request(
+            "GET", "/api/client/collections", params={"page": 1, "size": cap}
+        )
         if isinstance(data, dict) and data.get("error"):
             return data
         items = data.get("content") if isinstance(data, dict) else []
