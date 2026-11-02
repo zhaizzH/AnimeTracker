@@ -13,22 +13,17 @@
 from __future__ import annotations
 
 from jobs.importer.db import upsert_episodes
+from tests.jobs._sql_stub import StubResult, StubSession
 
 OVERLONG = "第0话 - 第12话, 第14话 - 第25话" * 3  # 69 字符，远超列宽
 
-class _FakeResult:
-    def scalar(self):
-        return None  # 不存在既有行 → 走 INSERT 分支
+def _FakeSession():
+    """既有行查询恒返回空（走 INSERT 分支）；写语句 rowcount=1。"""
+    return StubSession(
+        default=StubResult(rowcount=1),
+        responses={"SELECT": StubResult(scalar=None)},
+    )
 
-class _FakeSession:
-    """记录所有 execute 调用及其参数。"""
-
-    def __init__(self):
-        self.calls = []
-
-    def execute(self, statement, params=None):
-        self.calls.append((str(statement), params))
-        return _FakeResult()
 
 def _episode(duration):
     return {

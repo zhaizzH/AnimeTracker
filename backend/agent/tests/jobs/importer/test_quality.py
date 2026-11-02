@@ -3,46 +3,32 @@ from datetime import datetime, timezone
 import pytest
 
 from jobs.importer.quality import build_quality_report
+from tests.jobs._sql_stub import StubResult, StubSession
 
 
-class _Result:
-    def __init__(self, rows=None, scalar_value=None):
-        self._rows = rows or []
-        self._scalar_value = scalar_value
-
-    def mappings(self):
-        return self
-
-    def all(self):
-        return self._rows
-
-    def scalar(self):
-        return self._scalar_value
+SUBJECT_ROWS = [
+    {"id": 1, "type": 2, "nsfw": 0, "image": None, "image_source_url": None,
+     "image_storage_status": None, "eps": None, "source_fetched_at": None, "import_status": 1},
+    {"id": 2, "type": 2, "nsfw": 0, "image": None, "image_source_url": None,
+     "image_storage_status": None, "eps": None, "source_fetched_at": None, "import_status": 1},
+]
 
 
-class _Db:
-    def execute(self, statement, _params=None):
-        sql = str(statement)
-        if sql.startswith("SELECT SHA2"):
-            return _Result(scalar_value="database-fingerprint")
-        if sql.startswith("SELECT id, bangumi_id"):
-            return _Result([
-                {"id": 1, "type": 2, "nsfw": 0, "image": None, "image_source_url": None,
-                 "image_storage_status": None, "eps": None, "source_fetched_at": None, "import_status": 1},
-                {"id": 2, "type": 2, "nsfw": 0, "image": None, "image_source_url": None,
-                 "image_storage_status": None, "eps": None, "source_fetched_at": None, "import_status": 1},
-            ])
-        if "SELECT subject_id, COUNT(*) AS episode_count" in sql:
-            return _Result([])
-        if "FROM subject_relation WHERE" in sql or "FROM episode WHERE airdate" in sql or "FROM subject_tag" in sql:
-            return _Result([])
-        if "FROM job" in sql:
-            # 权威 hash 读路径现在走 jobs/queue.py，type 是绑定参数而不是字面量。
-            return _Result([
-                {"entity_id": 1, "content_hash": "hash-1"},
-                {"entity_id": 2, "content_hash": "hash-2"},
-            ])
-        raise AssertionError(f"unexpected SQL: {sql}")
+def _Db():
+    """质量报告用到的读路径按片段路由；未知 SQL 由 StubSession 直接报错。"""
+    return StubSession(
+        default=StubResult(rowcount=1),
+        responses={
+            "SELECT SHA2": StubResult(scalar="database-fingerprint"),
+            "SELECT id, bangumi_id": StubResult(rows=SUBJECT_ROWS),
+            "SELECT subject_id, COUNT(*) AS episode_count": StubResult(rows=[]),
+            "FROM subject_relation WHERE": StubResult(rows=[]),
+            "FROM episode WHERE airdate": StubResult(rows=[]),
+            "FROM subject_tag": StubResult(rows=[]),
+            "FROM job": StubResult(rows=[{"entity_id": 1, "content_hash": "hash-1"},
+                                         {"entity_id": 2, "content_hash": "hash-2"}]),
+        },
+    )
 
 
 class _Minio:

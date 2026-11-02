@@ -3,28 +3,17 @@ from datetime import datetime, timezone
 from jobs.importer.normalize import normalize_subject
 from jobs.importer.repository import ImportRepository
 from jobs.importer.storage import CoverResult
+from tests.jobs._sql_stub import StubResult, StubSession
 
 
-class _Result:
-    def __init__(self, scalar_value=None, lastrowid=None):
-        self._scalar_value = scalar_value
-        self.lastrowid = lastrowid
-
-    def scalar(self):
-        return self._scalar_value
-
-
-class _Session:
-    def __init__(self, existing_id=None):
-        self.existing_id = existing_id
-        self.calls = []
-
-    def execute(self, statement, values):
-        sql = str(statement)
-        self.calls.append((sql, values))
-        if sql.startswith("SELECT id FROM subject"):
-            return _Result(scalar_value=self.existing_id)
-        return _Result(lastrowid=42)
+def _Session(existing_id=None):
+    """`SELECT id FROM subject` 决定走更新还是插入；其余语句按插入处理。"""
+    return StubSession(
+        default=StubResult(rowcount=1, lastrowid=42),
+        responses={
+            "SELECT id FROM subject": StubResult(scalar=existing_id),
+        },
+    )
 
 
 def _normalized_subject():

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from app.rag.profile import build_subject_profile
 from app.rag.profile_source import SubjectProfileQuery, split_values
+from tests.jobs._sql_stub import StubResult, StubSession
 
 # 一条完整的读投影结果。列名与 _PROFILE_SQL 的别名一一对应。
 ROW = {
@@ -29,48 +30,14 @@ ROW = {
 }
 
 
-class _Mappings:
-    def __init__(self, row):
-        self._row = row
-
-    def one_or_none(self):
-        return self._row
-
-
-class _Scalars:
-    def __init__(self, values):
-        self._values = values
-
-    def all(self):
-        return list(self._values)
-
-
-class _Result:
-    def __init__(self, mapping_row=None, scalars_values=()):
-        self._mapping_row = mapping_row
-        self._scalars_values = scalars_values
-
-    def mappings(self):
-        return _Mappings(self._mapping_row)
-
-    def scalars(self):
-        return _Scalars(self._scalars_values)
-
-
-class _Session:
-    """记录发出的 SQL，供结构断言使用。"""
-
-    def __init__(self, row=ROW, trusted=("可信标签",)):
-        self._row = row
-        self._trusted = trusted
-        self.calls: list[tuple[str, dict]] = []
-
-    def execute(self, statement, params=None):
-        sql = str(statement)
-        self.calls.append((sql, dict(params or {})))
-        if "subject_tag current_tag" in sql:
-            return _Result(scalars_values=self._trusted)
-        return _Result(mapping_row=self._row)
+def _Session(row=ROW, trusted=("可信标签",)):
+    """profile 主查询返回预置行；可信标签查询单独路由。"""
+    return StubSession(
+        default=StubResult(rows=[row] if row is not None else []),
+        responses={
+            "subject_tag current_tag": StubResult(scalars=list(trusted)),
+        },
+    )
 
 
 MIN_COUNT = 100

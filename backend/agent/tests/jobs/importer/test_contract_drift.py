@@ -19,59 +19,19 @@ from datetime import datetime, timezone
 from jobs.importer.normalize import normalize_subject
 from jobs.importer.repository import ImportRepository
 from jobs.importer.storage import CoverResult
+from tests.jobs._sql_stub import StubResult, StubSession
 
 
-class _Result:
-    def __init__(self, scalar_value=None, lastrowid=None, mappings_result=None, scalars_result=None):
-        self._scalar_value = scalar_value
-        self.lastrowid = lastrowid
-        self._mappings_result = mappings_result or []
-        self._scalars_result = scalars_result or []
-
-    def scalar(self):
-        return self._scalar_value
-
-    def mappings(self):
-        return self
-
-    def one(self):
-        return self._mappings_result[0] if self._mappings_result else {}
-
-    def scalars(self):
-        return self
-
-    def all(self):
-        return self._scalars_result
-
-
-class _Session:
-    def __init__(self, existing_id=None, profile_row=None, trusted_tags=None):
-        self.existing_id = existing_id
-        self.calls = []
-        self._profile_row = profile_row or {}
-        self._trusted_tags = trusted_tags or []
-
-    def execute(self, statement, values=None):
-        sql = str(statement)
-        self.calls.append((sql, values or {}))
-        if sql.startswith("SELECT id FROM subject"):
-            return _Result(scalar_value=self.existing_id)
-        if "GROUP_CONCAT" in sql and "subject_tag" in sql:
-            return _Result(scalars_result=self._trusted_tags)
-        if "GROUP_CONCAT" in sql:
-            return _Result(mappings_result=[self._profile_row])
-        return _Result(lastrowid=42)
-
-    def begin(self):
-        return _TransactionContext()
-
-
-class _TransactionContext:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        pass
+def _Session(existing_id=None, profile_row=None, trusted_tags=None):
+    """按 SQL 片段路由：既有 subject、可信标签、profile 行、其余按插入。"""
+    return StubSession(
+        default=StubResult(rowcount=1, lastrowid=42),
+        responses={
+            "SELECT id FROM subject": StubResult(scalar=existing_id),
+            "subject_tag current_tag": StubResult(scalars=list(trusted_tags or [])),
+            "GROUP_CONCAT": StubResult(rows=[profile_row or {}]),
+        },
+    )
 
 
 def _raw_subject_with_eps():

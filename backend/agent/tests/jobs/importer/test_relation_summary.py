@@ -8,18 +8,12 @@ from jobs.importer.main import _validate_summary_items
 from jobs.importer.client import BangumiClient
 from jobs.importer.normalize import normalize_subject
 from jobs.importer.repository import ImportRepository
-
-
-class _RecordingSession:
-    def __init__(self):
-        self.calls = []
-
-    def execute(self, statement, values=None):
-        self.calls.append((str(statement), values or {}))
+from tests.jobs._sql_stub import StubResult, StubSession
 
 
 def _recording_repo():
-    session = _RecordingSession()
+    """用例只关心写入了什么，不读返回值；写语句给 rowcount=1。"""
+    session = StubSession(default=StubResult(rowcount=1))
     return ImportRepository(session), session
 
 
