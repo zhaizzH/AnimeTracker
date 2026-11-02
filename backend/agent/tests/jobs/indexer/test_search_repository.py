@@ -17,69 +17,21 @@ from jobs.indexer.search_repository import (
     SearchIndexJobRepositoryImpl,
     _sanitize_message,
 )
+from tests.jobs._sql_stub import StubResult, StubSession
 
 
-class _FakeResult:
-    def __init__(self, rowcount: int = 1):
-        self.rowcount = rowcount
+def _FakeResult(rowcount: int = 1) -> "StubResult":
+    """写语句的预置结果（rowcount 必须显式，StubSession 会强制）。"""
+    return StubResult(rowcount=rowcount)
 
 
-class _FakeSession:
-    """模拟 SQLAlchemy Session，记录 SQL 调用。"""
-
-    def __init__(self, *, responses: dict[str, Any] | None = None):
-        self.calls: list[tuple[str, dict]] = []
-        self._responses = responses or {}
-        self._in_transaction = False
-
-    def begin(self):
-        return self
-
-    def __enter__(self):
-        self._in_transaction = True
-        return self
-
-    def __exit__(self, *args):
-        self._in_transaction = False
-
-    def execute(self, stmt, params=None):
-        sql = str(stmt.text) if hasattr(stmt, "text") else str(stmt)
-        self.calls.append((sql, params or {}))
-        return self._make_result(sql, params)
-
-    def _make_result(self, sql: str, params: dict | None):
-        for pattern, response in self._responses.items():
-            if pattern in sql:
-                if callable(response):
-                    return response(sql, params)
-                return response
-        return _FakeMappingResult([])
-
-    def close(self):
-        pass
+def _FakeMappingResult(rows: list[dict]) -> "StubResult":
+    return StubResult(rows=list(rows))
 
 
-class _FakeMappingResult:
-    def __init__(self, rows: list[dict]):
-        self._rows = rows
-        self.rowcount = len(rows) if rows else 1
-
-    def mappings(self):
-        return self
-
-    def scalars(self):
-        return self
-
-    def first(self):
-        return self._rows[0] if self._rows else None
-
-    def all(self):
-        return self._rows
-
-    def one(self):
-        if not self._rows:
-            raise RuntimeError("no row")
-        return self._rows[0]
+def _FakeSession(*, responses: dict[str, Any] | None = None) -> "StubSession":
+    """按 SQL 片段路由；未配置的语句返回 rowcount=1（绑定参数仍会被校验）。"""
+    return StubSession(responses=responses or {}, default=StubResult(rowcount=1))
 
 
 _NOW = datetime(2026, 9, 3, 12, 0, 0)

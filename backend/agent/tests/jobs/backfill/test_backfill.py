@@ -11,76 +11,27 @@ from jobs.backfill.repository import (
     EntityDetailJobRepository,
     compute_source_hash,
 )
+from tests.jobs._sql_stub import StubResult, StubSession
 
 
-class _Result:
-    def __init__(self, scalar_value=None, mappings_result=None, rowcount=1):
-        self._scalar_value = scalar_value
-        self._mappings_result = mappings_result or []
-        self.rowcount = rowcount
+def _Session(*, claim_rows=None, report_rows=None, failure_rows=None, stale_rows=None):
+    """按 SQL 片段路由；未配置的语句按写语句处理（rowcount=1）。
 
-    def scalar(self):
-        return self._scalar_value
-
-    def mappings(self):
-        return self
-
-    def one(self):
-        return self._mappings_result[0] if self._mappings_result else {}
-
-    def first(self):
-        return self._mappings_result[0] if self._mappings_result else None
-
-    def all(self):
-        return self._mappings_result
-
-
-class _Session:
-    def __init__(self, claim_rows=None, report_rows=None, failure_rows=None, stale_rows=None):
-        self.calls: list[tuple[str, dict]] = []
-        self._claim_rows = claim_rows or []
-        self._report_rows = report_rows or []
-        self._failure_rows = failure_rows or []
-        self._stale_rows = stale_rows or []
-        self._call_index = 0
-        self.commits = 0
-        self.rollbacks = 0
-
-    def execute(self, statement, values=None):
-        sql = str(statement)
-        self.calls.append((sql, values or {}))
-        self._call_index += 1
-
-        if "FOR UPDATE SKIP LOCKED" in sql:
-            return _Result(mappings_result=self._claim_rows)
-        if "GROUP BY status" in sql:
-            return _Result(mappings_result=self._report_rows)
-        if "last_error_code" in sql and "GROUP BY" in sql:
-            return _Result(mappings_result=self._failure_rows)
-        if "detail_status <> 'COMPLETE'" in sql:
-            return _Result(mappings_result=self._stale_rows)
-        if "SELECT attempts" in sql or "SELECT source_hash" in sql:
-            return _Result(mappings_result=[{"attempts": 1, "max_attempts": 5, "source_hash": None}])
-        if sql.strip().startswith("SELECT"):
-            return _Result(mappings_result=[{"entity_kind": "PERSON", "entity_id": 1}])
-        return _Result(rowcount=1)
-
-    def begin(self):
-        return _TransactionContext()
-
-    def commit(self):
-        self.commits += 1
-
-    def rollback(self):
-        self.rollbacks += 1
-
-
-class _TransactionContext:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        pass
+    读路径用更具体的片段先匹配，避免 `mark_failed` 里的 `last_error_code=:code`
+    被误判成报告查询。
+    """
+    claimed = list(claim_rows or [])
+    return StubSession(
+        default=StubResult(rowcount=1),
+        responses={
+            "FOR UPDATE SKIP LOCKED": StubResult(rows=claimed),
+            "GROUP BY status": StubResult(rows=list(report_rows or [])),
+            "GROUP BY last_error_code": StubResult(rows=list(failure_rows or [])),
+            "detail_status <> 'COMPLETE'": StubResult(rows=list(stale_rows or [])),
+            "SELECT attempts": StubResult(rows=[{"attempts": 1, "max_attempts": 5}]),
+            "SELECT entity_kind": StubResult(rows=[{"entity_kind": "PERSON", "entity_id": 1}]),
+        },
+    )
 
 
 class TestComputeSourceHash:

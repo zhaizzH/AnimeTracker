@@ -85,6 +85,9 @@ class StubSession:
         self.calls: list[tuple[str, dict]] = []
         self._responses = responses or {}
         self._default = default
+        # 事务计数：worker 用例会断言「一次成功一次提交」「失败要回滚」。
+        self.commits = 0
+        self.rollbacks = 0
 
     # ---------------------------------------------------------------- 事务
 
@@ -96,6 +99,12 @@ class StubSession:
 
     def __exit__(self, *args: object) -> bool:
         return False
+
+    def commit(self) -> None:
+        self.commits += 1
+
+    def rollback(self) -> None:
+        self.rollbacks += 1
 
     def close(self) -> None:
         pass
