@@ -77,3 +77,16 @@
 这是**宽重构但小半径**：改动集中在 `useAgentChat.ts` 一个文件加一个新模块，调用方（client/admin 两份页面）完全不动。因此按 tracer bullet 顺序推进，每个 ticket 自带绿灯。
 
 评审另列的候选 #5（浮层导航顺序）、#4（subject→profile 读模型）、#1（JobQueue）不在此规格内。
+
+## 实施记录（四条子任务全部完成）
+
+| ticket | 提交 | 关键结果 |
+| --- | --- | --- |
+| 01 模块与用例 | `c2721a6` | `createRunSubscription`，10 条纯函数用例 |
+| 02 send 所有权 | 见日志 | `lease.ifCurrent` 取代 `ab.current === myAb`；修掉 `signal` 读共享 ref |
+| 03 replay 与 select | 见日志 | `lease.isCurrent` 取代 `seq === replaySeq.current`；`ab`/`replaySeq` 删除 |
+| 04 run 身份与 stop | 见日志 | 身份写进 lease，旧 lease 写不生效；`runId` ref 删除 |
+
+净效果：`useAgentChat` 从 8 个 ref 降到 5 个（`historyRequest` / `resolving` / `sessionsRequest` / `apiRef` / `tokenRef` / `onUiActionRef` 中与订阅无关的部分保留），两套所有权写法合并为一套，用户可见行为零变化。
+
+变异暴露的既有覆盖洞：迟到 `function_call` 帧注入工具栏一条，原测试只断言消息正文，删掉帧级判断仍为绿；已补用例（03 的实施记录）。

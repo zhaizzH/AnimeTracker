@@ -26,3 +26,10 @@ Blocked by: 02、03（send 与 replay 都已拿到 lease）
 ## 非目标
 
 - 不拆 `makeOnEvent` 的事件白名单
+
+## 实施记录
+
+- `makeOnEvent(targetId, lease)` 成为唯一写 run 身份的地方：首帧 `setRunId`、`is_end` 置 null；`send` 与 `replayRun` 都把 lease 传进去。
+- `stop()` 读 `sub.current()?.getRunId()`；`runId` ref 删除，`git grep runId.current` 在 hook 内已无结果。
+- 变异验证：`setRunId` 去掉 current 判断 → 模块用例「旧 lease 写 run 身份不生效」转红；已还原。
+- 门禁：shared 115 / client 72 / admin 82，typecheck 无错，build 通过。

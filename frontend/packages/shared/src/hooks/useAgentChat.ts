@@ -73,8 +73,6 @@ export function useAgentChat(
   const [streaming, setStreaming] = useState(false);
   const [ready, setReady] = useState(false);
   const [conflict, setConflict] = useState<SendConflict | null>(null);
-  // 当前 run 的身份，来自首帧 meta.run_id；用 ref 而非 state（首帧高频，无需重渲染）。
-  const runId = useRef<string | null>(null);
   const historyRequest = useRef(0);
   // 冲突选择的同步锁：`setConflict(null)` 是异步 state，双击会两次读到旧 conflict。
   const resolving = useRef(false);
@@ -103,13 +101,13 @@ export function useAgentChat(
   const [runFailed, setRunFailed] = useState(false);
 
   /** 单条订阅的帧分发：实时与回放共用同一套事件白名单和同一把 is_end 锁。 */
-  const makeOnEvent = useCallback((targetId: string) => {
+  const makeOnEvent = useCallback((targetId: string, lease: Lease) => {
     // 结束锁用局部对象而非 state：state 置位有渲染延迟，脏帧会在空窗期漏进来。
     const ended = { current: false };
     const dispatch = (ev: SsePayload) => {
       if (ended.current) return;
-      if (ev.meta?.run_id) runId.current = ev.meta.run_id;
-      if (ev.is_end) { ended.current = true; runId.current = null; return; }
+      if (ev.meta?.run_id) lease.setRunId(ev.meta.run_id);
+      if (ev.is_end) { ended.current = true; lease.setRunId(null); return; }
       const c = ev.content ?? {};
       // 只认白名单事件；曾经用 `c.text` 兜底，导致 status/function_call 的 message 污染正文。
       switch (ev.type) {
@@ -195,11 +193,11 @@ export function useAgentChat(
     // 回放会重推全量事件：必须新开空气泡，复用 loadHistory 写的历史气泡会把正文拼两遍。
     const assistantId = nextId();
     setMessages((m) => [...m, { id: assistantId, role: 'assistant', content: '' }]);
-    runId.current = runIdNow;
+    lease.setRunId(runIdNow);
     setStreaming(true);
     // 游标是「已收到的事件帧数」，与文本长度、token 数无关。
     let frames = 0;
-    const { ended, dispatch } = makeOnEvent(assistantId);
+    const { ended, dispatch } = makeOnEvent(assistantId, lease);
     // 收到截断降级帧后 after 已经无法与后端 buffer_start 对齐，续订只会重放已收帧 → 不再续订。
     let truncated = false;
     try {
@@ -230,7 +228,7 @@ export function useAgentChat(
     } finally {
       // 不在位说明已经在别的会话里，别把它的 streaming 状态清掉；该 run 已落库，列表要跟着更新。
       lease.ifCurrent(() => {
-        runId.current = null;
+        lease.setRunId(null);
         setStreaming(false);
         void refreshSessions();
       });
@@ -246,7 +244,6 @@ export function useAgentChat(
     // 新开一个 lease 作为本次选择的世代令牌，回放直接接手它。
     sub.close();
     const lease = sub.open();
-    runId.current = null;
     // 旧订阅已掐掉；它的 finally 因不在位不会再清 streaming，这里负责收尾。
     setStreaming(false);
     // 工具步骤属于上一条 run，跟着切会话一起清，否则会残留在新会话的工具栏。
@@ -323,9 +320,8 @@ export function useAgentChat(
     // 新回答开始，上一条 failed run 不再是「最近一条」，横幅要收起来（文案否则是假的）。
     setRunFailed(false);
     setStreaming(true);
-    runId.current = null;
     const lease = sub.open();
-    const { onEvent } = makeOnEvent(assistantId);
+    const { onEvent } = makeOnEvent(assistantId, lease);
     try {
       await streamSseWithAuth({ url: apiRef.current.streamUrl, body: apiRef.current.streamBody(text, sessionId || undefined), token, signal: lease.signal, onEvent });
     } catch (err) {
@@ -345,7 +341,7 @@ export function useAgentChat(
     // 只有当前订阅仍是拥有者时才收尾：切到另一个有 running run 的会话时，回放已经接管
     // streaming / run 身份，旧 send 的 finally 不能把它们清掉。
     finally {
-      lease.ifCurrent(() => { runId.current = null; setStreaming(false); });
+      lease.ifCurrent(() => { lease.setRunId(null); setStreaming(false); });
       void refreshSessions();
     }
   }, [token, activeId, streaming, ready, refreshSessions, makeOnEvent, sub]);
@@ -353,7 +349,7 @@ export function useAgentChat(
   // 顺序不能反：先 abort 会让后端把断连当掉线，run 继续烧 token。
   // run_id 未到达时只 abort——此时后端还没有 run 可停，排队/重试都没有意义。
   const stop = useCallback(async () => {
-    const id = runId.current;
+    const id = sub.current()?.getRunId() ?? null;
     if (id) {
       try { await apiRef.current.stopRun(id); }
       catch (err) { console.warn('[useAgentChat] 停 run 失败，仍断开本地连接', id, err); }
