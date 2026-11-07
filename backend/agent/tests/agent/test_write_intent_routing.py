@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from app.agent.client.gateway import (
     _is_explicit_recommendation_request,
     _resolve_forced_pending_route,
+    build_gateway_router,
 )
 from app.chat.pending_action import (
     SetCollectionTypePendingAction,
@@ -58,6 +60,34 @@ def test_confirmation_forced_route_for_set_collection_type() -> None:
 def test_non_confirmation_not_forced_for_set_collection_type() -> None:
     state = {"pending_action": _set_action(), "current_question": "换个番吧"}
     assert _resolve_forced_pending_route(state) is None
+
+
+def test_cancel_phrases_force_recommend_when_pending_exists() -> None:
+    # G3：pending 存在时「取消」必须进 recommend，否则 search_agent 清不掉 pending，
+    # 它会留到 600 秒 TTL 过期并在下一轮被重新注入。
+    for text in ("取消", "算了", "不要了", "不用了", "放弃", "停下"):
+        state = {"pending_action": _set_action(), "current_question": text}
+        assert _resolve_forced_pending_route(state) == {
+            "routing": {"route_target": "recommend_agent"}
+        }, text
+
+
+def test_long_sentence_with_cancel_word_is_not_forced() -> None:
+    # 长句里的「不要」是修饰，不是取消表态
+    state = {
+        "pending_action": _set_action(),
+        "current_question": "不要给我推荐那种特别胃疼的番剧",
+    }
+    assert _resolve_forced_pending_route(state) is None
+
+
+def test_cancel_turn_does_not_set_write_confirmed() -> None:
+    # 取消支路只改路由，不改写入授权：模型即便误调 execute_* 也会被 write_guard 拦
+    router = build_gateway_router(SimpleNamespace(llm_factory=None, prompt_repository=None))
+    out = router({"pending_action": _set_action(), "current_question": "算了"})
+    assert out["routing"]["route_target"] == "recommend_agent"
+    assert out["write_confirmed"] is False
+    assert out["route_source"] == "pending"
 
 
 def test_resolution_state_with_collection_type_still_routes() -> None:

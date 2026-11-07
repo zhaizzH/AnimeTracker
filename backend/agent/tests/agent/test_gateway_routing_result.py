@@ -1,9 +1,7 @@
 """``_resolve_routing_result``：gateway 结构化路由结果的解析与失败语义。
 
-既有 gateway 测试只覆盖 ``build_gateway_router`` 的确定性分支（``write_confirmed``、
-``_resolve_forced_pending_route``、``_is_explicit_confirmation``），且一律以
-``llm_factory=None`` 绕过 LLM。本文件补齐 ``_resolve_routing_result`` 本身的判定：
-非法输入必须抛 ``ValueError``，不得静默回退到某个默认路由。
+解析器本身**不猜**：非法输入一律抛 ``ValueError``。降级不在这一层，
+而在 ``build_gateway_router``（见 ``tests/agent/test_route_fallback.py``）。
 """
 
 from __future__ import annotations
@@ -12,7 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.agent.client.gateway import _ALLOWED_TARGETS, _resolve_routing_result
+from app.agent.client.gateway import _resolve_routing_result
+from app.agent.routing import ALLOWED_TARGETS
 
 def _message(content):
     """构造 ``extract_text`` 可读的消息替身（读 ``.content``）。"""
@@ -25,7 +24,7 @@ def _payload(*, content, messages: int = 1) -> dict:
 # 合法输入
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.parametrize("target", _ALLOWED_TARGETS)
+@pytest.mark.parametrize("target", ALLOWED_TARGETS)
 def test_valid_route_target_is_returned(target: str) -> None:
     raw = _payload(content=f'{{"route_target": "{target}"}}')
     assert _resolve_routing_result(raw) == {"route_target": target}
@@ -108,4 +107,4 @@ def test_scalar_or_array_json_should_raise_value_error(content: str) -> None:
         _resolve_routing_result(_payload(content=content))
 
 def test_allowed_targets_is_the_frozen_contract() -> None:
-    assert _ALLOWED_TARGETS == ("search_agent", "discover_agent", "recommend_agent")
+    assert ALLOWED_TARGETS == ("search_agent", "discover_agent", "recommend_agent")

@@ -25,3 +25,6 @@ class AgentState(MessagesState, total=False):
     # 服务端写入确认标志：仅由 gateway_router 依据当前用户消息是否明确确认设置，
     # 模型无法通过工具参数篡改；execute_* 写入工具以此为硬门禁。默认 False。
     write_confirmed: bool
+    # 本轮路由怎么定下来的：pending / write_intent / llm / fallback（见 app/agent/routing.py）。
+    # 只用于日志与排障，不参与任何判定。
+    route_source: str

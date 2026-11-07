@@ -254,8 +254,34 @@ candidates = [item for item in candidates if item.subject_id in allowed_subject_
 
 ### Gateway 路由结果解析
 
-- `gateway.py::_resolve_routing_result` 是结构化路由结果的唯一解析入口；`route_target` 必须属于 `("search_agent", "discover_agent", "recommend_agent")`，否则**抛错而非静默回退默认路由**——路由错误会导致幻觉工具调用。
-- 解析顺序（`tests/agent/test_gateway_routing_result.py` 逐条钉住）：非 mapping 载荷 → `messages` 空 → 末条 content 空 → JSON 非法 → JSON 非对象 → `route_target` 缺失/非法。全部路径均 `ValueError`；JSON 为标量/数组（`"x"`/`123`/`true`/`["a"]`）归入「`route_target` 缺失」而非 `AttributeError`。
+- `app/agent/routing.py::ALLOWED_TARGETS` 是合法 target 的**唯一来源**（由 `RouteTarget` 枚举派生）。
+  `graph.py` 的节点注册表 `_DOMAIN_NODES`、条件边 map 与 `gateway.py` 的载荷校验都从它派生，不得再写第二份字面量。
+  `graph.py` 在**导入期**断言 `set(_DOMAIN_NODES) == set(ALLOWED_TARGETS)`：漏注册一个域节点是启动失败，不是请求期失败。
+- `gateway.py::_resolve_routing_result` 是结构化路由结果的唯一解析入口；`route_target` 必须属于 `ALLOWED_TARGETS`，
+  否则**抛错**——解析器不猜，静默回退会把错误路由藏起来，进而引来幻觉工具调用。
+- 解析顺序（`tests/agent/test_gateway_routing_result.py` 逐条钉住）：非 mapping 载荷 → `messages` 空 → 末条 content 空 →
+  JSON 非法 → JSON 非对象 → `route_target` 缺失/非法。全部路径均 `ValueError`；JSON 为标量/数组（`"x"`/`123`/`true`/`["a"]`）
+  归入「`route_target` 缺失」而非 `AttributeError`。
+- **抛错语义与降级是两层**：`_resolve_routing_result` 抛错，捕获只在 `build_gateway_router` 的 `_route_via_llm` 内。
+  降级链是「LLM 第 2 次 → `fallback_target(question)`」。兜底只会落在 `ALLOWED_TARGETS` 内，默认 `search_agent`
+  （三个域里唯一不注册写工具、不写 Redis 的节点）。**不得**把降级挪进解析器，也不得降级到 `recommend_agent` 默认值。
+- **pending 粘性**：`_resolve_forced_pending_route` 按序判定，命中即跳过 LLM。
+
+  | pending | 条件 | 结果 |
+  |---|---|---|
+  | `SUBJECT_RESOLUTION` | 无条件 | `recommend_agent` |
+  | 三种写入类 | 命中确认词表**或**取消词表（短句 ≤12 字） | `recommend_agent` |
+  | 三种写入类 | 其它 | 放行给 LLM 路由 |
+
+  取消必须进 `recommend_agent`：只有那里注册了 `cancel_*` 工具，其它节点清不掉 `pending_action`，
+  它会留到 600 秒 TTL 过期并在下一轮被重新注入。取消支路**不改** `write_confirmed`（仍为 False），
+  所以即便模型误调 `execute_*`，`write_guard` 也会拒绝——写安全不依赖路由。
+- **可观测**：`gateway_router` 每次发 `agent.route.completed`，带 `routeSource`
+  （`pending` / `write_intent` / `llm` / `fallback`）、`routeTarget`、`routeLatencyMs`、`retryCount`；
+  值同时写进 `AgentState.route_source`，由 `agent.request.completed` 复述。新增日志字段必须同步
+  `observability._ALLOWED_FIELDS`，否则被白名单静默丢弃。
+- **历史窗口**：gateway prompt 只取最近 12 条且 ≤2000 字（`_recent_history_text`），截断加「（更早的对话已省略）」。
+  最新一条永远保留。域节点 prompt **不收窄**——那里需要完整上下文。
 - `extract_text`（`runtime.py:27`）统一处理「字符串 content」与「content 块列表」两种模型返回形态；无 `text` 项时返回空串。
 
 ### Business 响应守卫

@@ -150,6 +150,8 @@ class ChatService:
                 "pending_action": pending_action,
                 "pending_preview_id": getattr(pending_action, "preview_id", None),
                 "write_confirmed": False,
+                # 路由来源：gateway_router 写入，只用于日志（见 app/agent/routing.py）
+                "route_source": None,
                 # 显式初始化，避免上一轮导航意图残留
                 "navigation_intent": None,
             }

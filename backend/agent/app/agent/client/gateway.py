@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from typing import Any
 
 from langchain.agents import create_agent
@@ -7,12 +8,19 @@ from langchain_core.messages import SystemMessage
 
 from app.agent.dependencies import AgentDependencies
 from app.agent.ports import AgentChatModelSlot
+from app.agent.routing import (
+    ALLOWED_TARGETS,
+    RouteSource,
+    RouteTarget,
+    fallback_target,
+)
 from app.agent.state import AgentState
 from app.agent.time_tool import _build_current_time_info
 from app.agent.runtime import agent_invoke, extract_text
-from app.shared.observability import llm_model_name
+from app.shared.observability import classify_error, elapsed_ms, llm_model_name, log_event
 
-_ALLOWED_TARGETS = ("search_agent", "discover_agent", "recommend_agent")
+# 路由重试次数：1 次原始 + 1 次重试，再失败就降级（PRD G1）
+_ROUTE_ATTEMPTS = 2
 
 # 支持确定性强制路由到 recommend_agent 的待确认动作类型
 RECOMMEND_PENDING_ACTION_TYPES = {"COLLECTION_PROGRESS_UPDATE", "ADD_TO_WISHLIST", "SET_COLLECTION_TYPE"}
@@ -28,6 +36,12 @@ _CONFIRMATION_PHRASES = {
     "执行", "按这个更新", "确认更新", "确认执行", "没问题",
 }
 _NEGATION_MARKERS = ("不", "取消", "算了", "不要", "等等", "别", "否")
+
+# 取消表态词表：pending 存在时这些句子必须进 recommend_agent（PRD G3）。
+# 不这么做的话 search_agent 没有清除工具，pending 会留到 600 秒 TTL 过期再被注入。
+_CANCEL_MARKERS = ("取消", "算了", "不要了", "不用了", "不弄了", "放弃", "停下", "别弄")
+# 上限：长句里的「不要」是修饰，不是取消表态
+_CANCEL_MAX_CHARS = 12
 
 # 写入意图 = 写入动词 + 可选填充词 + 收藏类型名。自然语言常在动词与类型名之间插词
 # （如“添加到我的追番”“把这部设为在看”），连续短语匹配会漏，因此用正则。
@@ -55,6 +69,17 @@ def _is_explicit_confirmation(text: str) -> bool:
     if any(m in t for m in _NEGATION_MARKERS):
         return False
     return False
+
+
+def _is_cancel_request(text: str) -> bool:
+    """识别短句形式的取消表态（「取消」「算了」「不要了」）。
+
+    与 `_is_explicit_confirmation` 同一策略：只认短句精确表态，不猜长句语义。
+    """
+    normalized = (text or "").strip().rstrip("。.!！?？~").strip()
+    if not normalized or len(normalized) > _CANCEL_MAX_CHARS:
+        return False
+    return any(marker in normalized for marker in _CANCEL_MARKERS)
 
 
 def _negated_before(normalized: str, start: int) -> bool:
@@ -92,18 +117,44 @@ def _resolve_forced_pending_route(state: AgentState) -> dict[str, str] | None:
         return {"routing": {"route_target": "recommend_agent"}}
     if pending_type not in RECOMMEND_PENDING_ACTION_TYPES:
         return None
-    if not _is_explicit_confirmation(state.get("current_question") or ""):
+    question = state.get("current_question") or ""
+    if not (_is_explicit_confirmation(question) or _is_cancel_request(question)):
         return None
-    return {"routing": {"route_target": "recommend_agent"}}
+    # 确认与取消都进 recommend：确认走 execute_*，取消走 cancel_* 清 pending。
+    # write_confirmed 不在这里改，取消回合的写入授权仍为 False。
+    return {"routing": {"route_target": RouteTarget.RECOMMEND.value}}
+
+# 历史窗口：路由只需近期意图。全量拼接让 gateway 成为长会话里最贵的调用（PRD G5）。
+_HISTORY_MAX_MESSAGES = 12
+_HISTORY_MAX_CHARS = 2000
+_HISTORY_OMITTED_MARK = "（更早的对话已省略）"
+
+
+def _recent_history_text(history: list[Any]) -> str:
+    """取最近的若干条消息，超预算就停。最新一条永远保留。"""
+    picked: list[str] = []
+    used = 0
+    for message in reversed(history):
+        is_user = str(getattr(message, "type", "")).lower() == "human"
+        line = f"{'用户' if is_user else '助手'}: {getattr(message, 'content', '')}"
+        if picked and (len(picked) >= _HISTORY_MAX_MESSAGES or used + len(line) > _HISTORY_MAX_CHARS):
+            break
+        picked.append(line)
+        used += len(line)
+    picked.reverse()
+    if not picked:
+        return "(无)"
+    text = "\n".join(picked)
+    if len(picked) < len(history):
+        return f"{_HISTORY_OMITTED_MARK}\n{text}"
+    return text
+
 
 # 提示词含 JSON 示例花括号,不能走 str.format();仅替换占位符
 def _build_gateway_prompt(state: AgentState, dependencies: AgentDependencies) -> str:
     template = dependencies.prompt_repository.get("client_gateway_prompt", "client/gateway_prompt.md")
     history = list(state.get("history_messages") or [])
-    history_text = "\n".join(
-        f"{'用户' if str(getattr(m, 'type', '')).lower() == 'human' else '助手'}: {getattr(m, 'content', '')}"
-        for m in history
-    )
+    history_text = _recent_history_text(history)
     question = state.get("current_question") or (getattr(history[-1], "content", "") if history else "")
     return (template
             .replace("{date}", _build_current_time_info()["date"])
@@ -128,33 +179,68 @@ def _resolve_routing_result(raw_payload: Any) -> dict[str, str]:
         raise ValueError("gateway 返回的 JSON 无效") from exc
     # JSON 合法但非对象（"x"/123/true/["a"]）→ 与其余判定一致抛 ValueError。
     target = str(data.get("route_target") or "").strip() if isinstance(data, dict) else ""
-    if target not in _ALLOWED_TARGETS:
+    if target not in ALLOWED_TARGETS:
         raise ValueError(f"不支持的 route_target: {target}")
     return {"route_target": target}
 
 
+def _route_via_llm(
+    state: AgentState, dependencies: AgentDependencies
+) -> tuple[dict[str, str], RouteSource, int]:
+    """LLM 路由：失败重试一次，再失败按关键词兜底。
+
+    返回 (routing, route_source, retryCount)。解析器本身仍然抛错，
+    捕获只在这里——“路由失败不该打掉整轮对话”（PRD G1）。
+    """
+    llm = dependencies.llm_factory.create(slot=AgentChatModelSlot.CLIENT_ROUTE)
+    model_name = llm_model_name(llm)
+    agent = create_agent(
+        model=llm,
+        system_prompt=SystemMessage(content=_build_gateway_prompt(state, dependencies)),
+    )
+    attempts_made = 0
+    for _attempt in range(_ROUTE_ATTEMPTS):
+        attempts_made += 1
+        try:
+            result = agent_invoke(
+                agent,
+                list(state.get("history_messages") or []),
+                slot=AgentChatModelSlot.CLIENT_ROUTE.value,
+                provider=dependencies.llm_factory.provider,
+                model=model_name,
+            )
+            return _resolve_routing_result(result.payload), "llm", attempts_made - 1
+        except Exception as exc:  # noqa: BLE001 - 路由是增强项，任何失败都不能致命
+            log_event(
+                "agent.route.retry",
+                retryCount=attempts_made,
+                errorType=classify_error(exc),
+            )
+    target = fallback_target(state.get("current_question") or "")
+    return {"route_target": target}, "fallback", attempts_made - 1
+
+
 def build_gateway_router(dependencies: AgentDependencies):
     def gateway_router(state: AgentState) -> dict[str, Any]:
+        started = time.perf_counter()
         # 服务端确定性判定“当前回合是否明确确认写入”；模型无法通过工具参数改写此标志。
-        confirmed = _is_explicit_confirmation(state.get("current_question") or "")
+        question = state.get("current_question") or ""
+        confirmed = _is_explicit_confirmation(question)
         forced = _resolve_forced_pending_route(state)
         if forced is not None:
-            return {**forced, "write_confirmed": confirmed}
-        if _is_explicit_recommendation_request(state.get("current_question") or ""):
-            return {"routing": {"route_target": "recommend_agent"}, "write_confirmed": confirmed}
-        llm = dependencies.llm_factory.create(slot=AgentChatModelSlot.CLIENT_ROUTE)
-        model_name = llm_model_name(llm)
-        agent = create_agent(
-            model=llm,
-            system_prompt=SystemMessage(content=_build_gateway_prompt(state, dependencies)),
+            routing, source, retry_count = forced["routing"], "pending", 0
+        elif _is_explicit_recommendation_request(question):
+            routing = {"route_target": RouteTarget.RECOMMEND.value}
+            source, retry_count = "write_intent", 0
+        else:
+            routing, source, retry_count = _route_via_llm(state, dependencies)
+        log_event(
+            "agent.route.completed",
+            routeSource=source,
+            routeTarget=routing.get("route_target"),
+            routeLatencyMs=elapsed_ms(started),
+            retryCount=retry_count,
         )
-        result = agent_invoke(
-            agent,
-            list(state.get("history_messages") or []),
-            slot=AgentChatModelSlot.CLIENT_ROUTE.value,
-            provider=dependencies.llm_factory.provider,
-            model=model_name,
-        )
-        return {"routing": _resolve_routing_result(result.payload), "write_confirmed": confirmed}
+        return {"routing": routing, "write_confirmed": confirmed, "route_source": source}
 
     return gateway_router

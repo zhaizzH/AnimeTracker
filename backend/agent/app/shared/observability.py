@@ -40,6 +40,7 @@ _ALLOWED_FIELDS = {
     "inputTokens", "outputTokens", "totalTokens",
     "sessionHash", "userHash", "toolCount",
     "jobId", "indexVersion", "dimensions", "candidateCount", "filteredCount", "fallbackType",
+    "routeSource", "routeLatencyMs", "retryCount",
 }
 
 _RAG_EVENTS = frozenset({

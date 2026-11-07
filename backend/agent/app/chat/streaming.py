@@ -62,6 +62,11 @@ def _extract_route_target(latest_state: dict) -> str | None:
     return target if isinstance(target, str) and target else None
 
 
+def _extract_route_source(latest_state: dict) -> str | None:
+    source = latest_state.get("route_source")
+    return source if isinstance(source, str) and source else None
+
+
 async def stream_agent_events(config: StreamConfig) -> AsyncIterator[AgentEvent]:
     """执行 workflow 并按产生顺序输出内部 AgentEvent。
 
@@ -179,6 +184,7 @@ async def stream_agent_events(config: StreamConfig) -> AsyncIterator[AgentEvent]
             sessionHash=get_session_hash(),
             userHash=get_user_hash(),
             routeTarget=_extract_route_target(latest_state),
+            routeSource=_extract_route_source(latest_state),
             durationMs=elapsed_ms(request_started),
             firstTokenMs=first_token_ms,
             toolCount=len(used_tools),
