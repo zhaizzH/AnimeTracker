@@ -505,3 +505,38 @@ importer 与 indexer 各有一份 48 行逐字相同的 profile 读投影。两�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 46: Gateway 路由缺口收口：降级、单一来源、取消粘性、可观测、历史窗口
+<!-- trellis-session: v=2 fp=e724e55cec04f22b -->
+
+**Date**: 2026-11-07
+**Task**: Gateway 路由缺口收口：降级、单一来源、取消粘性、可观测、历史窗口
+**Branch**: `main`
+
+### Summary
+
+按 G2→G1→G3→G4→G5 补完路由五个缺口，trellis-check 抓出三处后一并修；1025 passed
+
+### Main Changes
+
+- 新增 app/agent/routing.py 作唯一 target 来源；gateway 路由失败重试后按关键词兜底 search_agent；取消表态粘 recommend；route_source 与 agent.route.completed；gateway prompt 历史窗口 12 条/2000 字
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `26ab120a` | fix(agent): 路由失败降级，target 收成单一来源 |
+| `19b1dbec` | fix(agent): 路由收口按审查补三处 |
+
+### Testing
+
+- [OK] pytest tests/ -q → 1025 passed；ruff check app/ tests/ 全绿；变异验证 5 条（删取消支路、关关键词表、放开轮数上限、放开字符预算、去掉否定守卫）均有测试转红
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 11-02-business-envelope 的代码已合入 main，是否归档待确认；G6 能力/闲聊节点仍延后

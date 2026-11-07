@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 45
-- **Last Active**: 2026-11-02
+- **Total Sessions**: 46
+- **Last Active**: 2026-11-07
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~369 | Active |
+| `journal-2.md` | ~542 | Active |
 | `journal-1.md` | ~1263 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 46 | 2026-11-07 | Gateway 路由缺口收口：降级、单一来源、取消粘性、可观测、历史窗口 | `26ab120a`, `19b1dbec` | `main` |
 | 45 | 2026-11-02 | retro 落地：e2e 守卫接入 CI，SKIP 在 CI 里翻成红 | `ff807f1` | `main` |
 | 44 | 2026-11-02 | 真浏览器冒烟：CDP 断言 agent 导航不关浮层，变异假绿被抓住 | `0cd02bb7` | `main` |
 | 43 | 2026-10-29 | retro 收口：按路径暂存、否定断言先建基线 | `3024f514` | `main` |
