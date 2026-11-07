@@ -142,3 +142,12 @@ def test_fallback_event_reports_one_retry(monkeypatch, caplog) -> None:
     router(_state("随便"))
     fallback = [e for e in _route_events(caplog) if e["routeSource"] == "fallback"]
     assert fallback and fallback[-1]["retryCount"] == 1
+
+
+def test_request_log_reads_route_source_from_state() -> None:
+    from app.chat.streaming import _extract_route_source, _extract_route_target
+
+    state = {"routing": {"route_target": "discover_agent"}, "route_source": "fallback"}
+    assert _extract_route_target(state) == "discover_agent"
+    assert _extract_route_source(state) == "fallback"
+    assert _extract_route_source({}) is None

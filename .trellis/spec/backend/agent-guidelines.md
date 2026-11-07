@@ -274,7 +274,8 @@ candidates = [item for item in candidates if item.subject_id in allowed_subject_
   | 三种写入类 | 其它 | 放行给 LLM 路由 |
 
   取消必须进 `recommend_agent`：只有那里注册了 `cancel_*` 工具，其它节点清不掉 `pending_action`，
-  它会留到 600 秒 TTL 过期并在下一轮被重新注入。取消支路**不改** `write_confirmed`（仍为 False），
+  它会留到 600 秒 TTL 过期并在下一轮被重新注入。命中词前面带否定（「不取消」「别取消」）**不算**取消——
+  那就是在拒绝取消，判定复用 `_negated_before`。取消支路**不改** `write_confirmed`（仍为 False），
   所以即便模型误调 `execute_*`，`write_guard` 也会拒绝——写安全不依赖路由。
 - **可观测**：`gateway_router` 每次发 `agent.route.completed`，带 `routeSource`
   （`pending` / `write_intent` / `llm` / `fallback`）、`routeTarget`、`routeLatencyMs`、`retryCount`；

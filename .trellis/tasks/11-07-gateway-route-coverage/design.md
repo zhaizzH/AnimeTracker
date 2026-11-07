@@ -44,6 +44,8 @@ LLM 第 1 次 → 失败 → LLM 第 2 次 → 失败 → fallback_target(questi
 - 兜底后 `route_source="fallback"`，且只可能是 `search_agent`（默认）或关键词命中项。
 - 默认选 `search_agent`：三个域里唯一不注册写工具、不写 Redis 的节点。
 - 重试次数固定 2（1 次重试）。不引入指数退避——路由调用超时已被 `agent_invoke` 日志覆盖。
+- **降级不覆盖构造期失败**：`llm_factory.create()` / `create_agent()` / prompt 读取在重试循环之外。
+  这三者失败时域节点会用同一个工厂，重试没有意义；能级的是「路由这次没给对答案」。
 
 关键词表（只管两个有强特征的域，其余落默认）：
 

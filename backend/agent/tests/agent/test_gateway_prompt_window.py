@@ -38,3 +38,21 @@ def test_short_history_is_not_marked() -> None:
     prompt = _build_gateway_prompt(state, _deps())
     assert "更早的对话已省略" not in prompt
     assert "帮我找部番" in prompt
+
+
+def test_char_budget_binds_before_message_count() -> None:
+    # 10 条 × 400 字 = 4000 字：条数上限（12）还没到，char 预算先到。
+    # 把 _HISTORY_MAX_CHARS 放开会让这条转红。
+    history = [_msg("长" * 396) for _ in range(10)]
+    state = {"history_messages": history, "current_question": "继续"}
+    prompt = _build_gateway_prompt(state, _deps())
+    assert len(prompt) < 2500
+    assert "更早的对话已省略" in prompt
+
+
+def test_single_overlong_message_is_truncated_not_dropped() -> None:
+    history = [_msg("旧" * 10), _msg("新" * 5000)]
+    state = {"history_messages": history, "current_question": "继续"}
+    prompt = _build_gateway_prompt(state, _deps())
+    assert len(prompt) < 2500
+    assert "新" * 100 in prompt

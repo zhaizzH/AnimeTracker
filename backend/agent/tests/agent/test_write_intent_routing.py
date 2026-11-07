@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from app.agent.client.gateway import (
+    _is_cancel_request,
     _is_explicit_recommendation_request,
     _resolve_forced_pending_route,
     build_gateway_router,
@@ -57,7 +58,13 @@ def test_confirmation_forced_route_for_set_collection_type() -> None:
     assert _resolve_forced_pending_route(state) == {"routing": {"route_target": "recommend_agent"}}
 
 
-def test_non_confirmation_not_forced_for_set_collection_type() -> None:
+def test_negated_cancel_is_not_a_cancel_request() -> None:
+    # 在「取消」前面说「不」就是在拒绝取消，不能当成取消表态
+    for text in ("不取消", "别取消", "我不想取消这个操作", "先不取消"):
+        assert _is_cancel_request(text) is False, text
+
+
+def test_unrelated_query_is_not_forced_for_set_collection_type() -> None:
     state = {"pending_action": _set_action(), "current_question": "换个番吧"}
     assert _resolve_forced_pending_route(state) is None
 

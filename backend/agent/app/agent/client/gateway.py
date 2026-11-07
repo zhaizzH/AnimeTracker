@@ -75,11 +75,18 @@ def _is_cancel_request(text: str) -> bool:
     """识别短句形式的取消表态（「取消」「算了」「不要了」）。
 
     与 `_is_explicit_confirmation` 同一策略：只认短句精确表态，不猜长句语义。
+    命中词前面带否定（「不取消」「别取消」）时不算取消——那就是在拒绝取消。
     """
     normalized = (text or "").strip().rstrip("。.!！?？~").strip()
     if not normalized or len(normalized) > _CANCEL_MAX_CHARS:
         return False
-    return any(marker in normalized for marker in _CANCEL_MARKERS)
+    for marker in _CANCEL_MARKERS:
+        start = normalized.find(marker)
+        while start >= 0:
+            if not _negated_before(normalized, start):
+                return True
+            start = normalized.find(marker, start + 1)
+    return False
 
 
 def _negated_before(normalized: str, start: int) -> bool:
@@ -114,7 +121,7 @@ def _resolve_forced_pending_route(state: AgentState) -> dict[str, str] | None:
     # 候选选择状态：任何回合都交给 recommend_agent；确认词不会触发写入，
     # 因为 execute_add_to_wishlist 只接受 ADD_TO_WISHLIST 待确认动作。
     if pending_type == SUBJECT_RESOLUTION_PENDING_TYPE:
-        return {"routing": {"route_target": "recommend_agent"}}
+        return {"routing": {"route_target": RouteTarget.RECOMMEND.value}}
     if pending_type not in RECOMMEND_PENDING_ACTION_TYPES:
         return None
     question = state.get("current_question") or ""
@@ -131,14 +138,18 @@ _HISTORY_OMITTED_MARK = "（更早的对话已省略）"
 
 
 def _recent_history_text(history: list[Any]) -> str:
-    """取最近的若干条消息，超预算就停。最新一条永远保留。"""
+    """取最近的若干条消息，总字符不超预算。最新一条永远保留（超预算则截断）。"""
     picked: list[str] = []
     used = 0
     for message in reversed(history):
         is_user = str(getattr(message, "type", "")).lower() == "human"
         line = f"{'用户' if is_user else '助手'}: {getattr(message, 'content', '')}"
-        if picked and (len(picked) >= _HISTORY_MAX_MESSAGES or used + len(line) > _HISTORY_MAX_CHARS):
+        remaining = _HISTORY_MAX_CHARS - used
+        if picked and (len(picked) >= _HISTORY_MAX_MESSAGES or len(line) > remaining):
             break
+        if len(line) > remaining:
+            # 单条就超预算：截断而不是整段丢弃，最新消息不能被静默吃掉
+            line = line[: max(remaining - 1, 0)] + "…"
         picked.append(line)
         used += len(line)
     picked.reverse()
@@ -211,11 +222,14 @@ def _route_via_llm(
             )
             return _resolve_routing_result(result.payload), "llm", attempts_made - 1
         except Exception as exc:  # noqa: BLE001 - 路由是增强项，任何失败都不能致命
-            log_event(
-                "agent.route.retry",
-                retryCount=attempts_made,
-                errorType=classify_error(exc),
-            )
+            # 只在还有下一次尝试时记 retry；最后一次失败由 agent.route.completed 的
+            # routeSource=fallback 表达，不重复计数。
+            if attempts_made < _ROUTE_ATTEMPTS:
+                log_event(
+                    "agent.route.retry",
+                    retryCount=attempts_made,
+                    errorType=classify_error(exc),
+                )
     target = fallback_target(state.get("current_question") or "")
     return {"route_target": target}, "fallback", attempts_made - 1
 

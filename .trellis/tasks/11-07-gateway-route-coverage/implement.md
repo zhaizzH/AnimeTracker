@@ -56,6 +56,17 @@
 - [x] 更新 `.trellis/spec/backend/agent-guidelines.md` 的「Gateway 路由结果解析」一节
 - [ ] 提交
 
+## 审查修补（trellis-check 对 26ab120a）
+
+- [x] 取消词表加否定守卫：「不取消」「别取消」不再判成取消（`_negated_before`）
+- [x] 字符预算真正生效：单条超长截断而不丢弃，补两条能杀死 `_HISTORY_MAX_CHARS` 变异的用例
+- [x] `gateway.py` 最后一处 target 字面量改用 `RouteTarget.RECOMMEND.value`
+- [x] `agent.route.retry` 只在还有下一次尝试时发，避免失败计数翻倍
+- [x] `test_non_confirmation_not_forced_for_set_collection_type` 改名
+- [x] `_extract_route_source` 直接单测
+
+再变异验证两条：把 `_HISTORY_MAX_CHARS` 放开 / 去掉否定守卫，各自都有测试转红。
+
 ## 未做（PRD 里保留）
 
 - 「6 种坏载荷不产生 `status=error` 帧」只在节点层断言（节点不抛 = 不产生 error 帧），

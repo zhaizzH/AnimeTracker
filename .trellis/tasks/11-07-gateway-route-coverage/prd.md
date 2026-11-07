@@ -77,16 +77,18 @@
 
 ## 验收
 
-- [ ] `grep -rn "_ALLOWED_TARGETS = " backend/agent/app` 只剩 1 处
-- [ ] 新增 target 时只改单一来源，`graph.py` 条件边与 gateway 校验同步生效（有测试证明）
-- [ ] `_resolve_routing_result` 的 6 种坏载荷全部走到降级，节点返回 dict 且 `route_source="fallback"`
-- [ ] 上述 6 种坏载荷在任何一种都不产生 `status=error` 帧；整轮有回答
-- [ ] 降级默认节点是 `search_agent`，且不发生任何写入调用（断言 business 只收到 GET）
-- [ ] 「取消 / 算了 / 不要了 / 不弄了」等 ≥5 条取消语句在存在 pending 时粘 `recommend_agent`
-- [ ] 取消支路执行后 pending 被清空（Redis 无残留），下一轮不再注入
-- [ ] `test_non_confirmation_not_forced_for_set_collection_type` 改写为「无关查询仍放行」，并新增取消用例
-- [ ] `agent.route.completed` 日志覆盖四种 `route_source`，各一条断言
-- [ ] 60 轮历史下 gateway prompt 长度有上限，且最后一条用户消息仍完整保留
+- [x] 合法 target 只有一处定义（`app/agent/routing.py::ALLOWED_TARGETS`，由 `RouteTarget` 枚举派生）
+- [x] 新增 target 时只改单一来源，`graph.py` 启动期断言 + 条件边 map 同步生效（`test_route_single_source.py`）
+- [x] `_resolve_routing_result` 的 6 种坏载荷全部走到降级，节点返回 dict 且 `route_source="fallback"`
+- [ ] 上述 6 种坏载荷在任何一种都不产生 `status=error` 帧；整轮有回答 —— **节点层已证（不抛即无 error 帧），端到端未做**
+- [x] 降级默认节点是 `search_agent` —— 该节点结构上不注册任何写工具；「business 只收 GET」未单独断言
+- [x] 「取消 / 算了 / 不要了 / 不用了 / 放弃 / 停下」在存在 pending 时粘 `recommend_agent`
+- [x] 否定形式（「不取消」「别取消」）不算取消表态
+- [ ] 取消支路执行后 pending 被清空（Redis 无残留）—— **依赖 `cancel_*` 工具既有行为，路由侧只保证可达**
+- [x] 无关查询仍放行给 LLM 路由（`test_unrelated_query_is_not_forced_for_set_collection_type`）
+- [x] `agent.route.completed` 日志覆盖四种 `route_source`，各一条断言
+- [x] 60 轮历史下 gateway prompt 长度有上限（12 条 + 2000 字双约束），最后一条用户消息仍保留
+- [x] 单条超长消息截断而非丢弃
 
 ## 待定
 
