@@ -288,7 +288,7 @@ candidates = [item for item in candidates if item.subject_id in allowed_subject_
 ### Business 响应守卫
 
 - `HttpBusinessGateway.request` 返回类型为 `dict | list | None`：Java 成功响应缺 `data` 时**显式 `return None`**（`business_http.py:68`）。
-- 消费方一律以 `if isinstance(data, dict) and data.get("error")` 守卫，**不得裸调 `response.get(...)`**。既有守卫见 `app/agent/client/actions/collection_state.py:24`、`actions/collection_type.py:141`、`actions/subject_resolution.py`（5 处）、`actions/wishlist.py:107`、`actions/collection_progress.py:44,65`，以及 `app/agent/client/collections.py:76`（唯一不在 `actions/` 子目录的消费方）。
+- 消费方一律以 `if isinstance(data, dict) and data.get("error")` 守卫，**不得裸调 `response.get(...)`**。既有守卫见 `app/agent/client/actions/collection_state.py:24`、`actions/collection_type.py:54,107`、`actions/subject_resolution.py:96,273,378,389`、`actions/wishlist.py:54,83`、`actions/collection_progress.py:44,73`，以及 `app/agent/client/collections.py:75`（唯一不在 `actions/` 子目录的消费方）。
 
 ### 安全写操作
 

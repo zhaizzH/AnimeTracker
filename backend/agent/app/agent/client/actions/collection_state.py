@@ -20,7 +20,7 @@ def check_collection_state(subject_id: int, user: UserInfo, business: BusinessGa
     - 适配器对空成功信封返回 None：只有真实收藏对象才算已收藏。
     返回 ``{"collected": bool, "type": int | None}``，或 ``{"error": True, "data": <错误响应>}``。
     """
-    data = business.request("GET", f"/api/client/collections/{subject_id}", token=user.token)
+    data = business.for_user(user.token).request("GET", f"/api/client/collections/{subject_id}")
     if isinstance(data, dict) and data.get("error"):
         if data.get("code") == 404:
             return {"collected": False, "type": None}

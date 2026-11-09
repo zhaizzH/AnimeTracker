@@ -16,7 +16,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 
-from app.rag.retrieval import RetrievalCandidate, RagRetrievalService
+from app.rag.retrieval import RagRetrievalService, RetrievalCandidate
+from tests.rag._harness import build_retrieval
 from app.rag.schemas import RetrievalQuery
 from app.rag.use_case import RetrieveSubjectsUseCase
 
@@ -103,7 +104,7 @@ class TestBusinessVerificationRequired:
         def failing_authority(ids, token=None, exclude_collected=False):
             return {"error": "unavailable"}
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=None,
             embeddings=None,
             authority_lookup=failing_authority,
@@ -150,7 +151,7 @@ class TestEvidenceEnrichment:
         def mock_authority(ids, token=None, exclude_collected=False):
             return [{"id": 1, "name": "Test", "type": 2, "nsfw": False, "active": True}]
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=MockIndex(mock_index_search),
             embeddings=MockEmbeddings(),
             authority_lookup=mock_authority,
@@ -207,7 +208,7 @@ class TestEvidenceEnrichment:
             evidence_calls.append(list(ids))
             return [row for row in evidence_data if row["subjectId"] in ids]
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=MockIndex(lambda expr, limit=50: [{"subject_id": 1}, {"subject_id": 2}]),
             embeddings=MockEmbeddings(),
             authority_lookup=mock_authority,
@@ -240,7 +241,7 @@ class TestEvidenceEnrichment:
         def mock_authority(ids, token=None, exclude_collected=False):
             return [{"id": 1, "name": "Test", "type": 2, "nsfw": False, "active": True}]
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=MockIndex(lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}]),
             embeddings=MockEmbeddings(),
             authority_lookup=mock_authority,
@@ -262,7 +263,7 @@ class TestEvidenceEnrichment:
         def mock_authority(ids, token=None, exclude_collected=False):
             return [{"id": 1, "name": "Test", "type": 2, "nsfw": False, "active": True}]
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=MockIndex(lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}]),
             embeddings=MockEmbeddings(),
             authority_lookup=mock_authority,
@@ -284,7 +285,7 @@ class TestEvidenceEnrichment:
                 {"id": 2, "name": "Two", "type": 2, "nsfw": False, "active": True},
             ]
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=MockIndex(lambda expr, limit=50: [{"subject_id": 1}, {"subject_id": 2}]),
             embeddings=MockEmbeddings(),
             authority_lookup=mock_authority,
@@ -315,7 +316,7 @@ class TestEvidenceEnrichment:
                 {"subjectId": 2, "type": 2, "nsfw": False, "active": True, "summary": "other subject"},
             ]
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=MockIndex(lambda expr, limit=50: [{"subject_id": 1}, {"subject_id": 2}]),
             embeddings=MockEmbeddings(),
             authority_lookup=mock_authority,
@@ -334,7 +335,7 @@ class TestEvidenceEnrichment:
             RetrievalCandidate(subject_id=1, retrieval_score=1.0, retrieval_reason="lexical"),
             RetrievalCandidate(subject_id=2, retrieval_score=0.5, retrieval_reason="lexical"),
         ]
-        safe, ok = RagRetrievalService._enrich_evidence(candidates, None, duplicate_evidence)
+        safe, ok = RagRetrievalService._enrich_evidence(candidates, duplicate_evidence)
         assert ok is False
         assert safe == []
         assert all(candidate.evidence is None for candidate in candidates)
@@ -345,7 +346,7 @@ class TestEvidenceEnrichment:
         def mock_authority(ids, token=None, exclude_collected=False):
             return [{"id": 1, "name": "Test", "type": 2, "nsfw": False, "active": True}]
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=MockIndex(lambda expr, limit=50: [{"subject_id": 1}]),
             embeddings=MockEmbeddings(),
             authority_lookup=mock_authority,
@@ -363,7 +364,7 @@ class TestEvidenceEnrichment:
         def mock_authority(ids, token=None, exclude_collected=False):
             return [{"id": 1, "name": "Test", "type": 2, "nsfw": False, "active": True}]
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=MockIndex(lambda expr, limit=50: [{"subject_id": 1}]),
             embeddings=MockEmbeddings(),
             authority_lookup=mock_authority,
@@ -381,7 +382,7 @@ class TestEvidenceEnrichment:
         def mock_authority(ids, token=None, exclude_collected=False):
             return [{"id": 1, "name": "Test", "type": 2, "nsfw": False, "active": True}]
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=MockIndex(lambda expr, limit=50: [{"subject_id": 1}]),
             embeddings=MockEmbeddings(),
             authority_lookup=mock_authority,

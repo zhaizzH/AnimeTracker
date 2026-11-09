@@ -117,12 +117,7 @@ def test_vector_filter_uses_canonical_quarter(season, quarter):
 
 @pytest.mark.parametrize(("season", "quarter"), sorted(EXPECTED_QUARTERS.items()))
 def test_redisearch_expression_uses_canonical_quarter(season, quarter):
-    service = RagRetrievalService(
-        index=None,
-        embeddings=None,
-        authority_lookup=lambda *args, **kwargs: [],
-        business_search=lambda *args, **kwargs: [],
-    )
+    service = RagRetrievalService(None, None)
     expression = service._build_expression(RetrievalQuery(semantic_query="测试", quarter=season))
     assert f"@quarter:[{quarter} {quarter}]" in expression
 

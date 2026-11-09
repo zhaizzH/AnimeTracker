@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, Mapping
+from typing import Any, Callable, Literal, Mapping
 
+from app.agent.ports import BusinessApi, BusinessGateway
 from app.rag.air_status import infer_air_status
-from app.rag.retrieval import RagRetrievalService, RetrievalCandidate
+from app.rag.retrieval import AuthorityLookup, RagLookups, RagRetrievalService, RetrievalCandidate
 from app.rag.query_planner import plan_retrieval_query
 from app.rag.schemas import RetrievalQuery
 
@@ -17,8 +18,11 @@ RetrievalMode = Literal["search", "discover", "recommend"]
 class RetrieveSubjectsUseCase:
     retrieval: RagRetrievalService
     preference_provider: Any
-    business_searches: Mapping[RetrievalMode, Any] = field(default_factory=dict)
-    evidence_lookup: Any = None
+    business: BusinessGateway
+    #: mode → (已绑定凭据的 api → 检索函数)。键就是三个检索模式，不含 ``lexical``。
+    business_search_builders: Mapping[RetrievalMode, Callable[[BusinessApi], AuthorityLookup]]
+    #: 词法检索构造器；与 mode 无关，单独成字段（`RagLookups.lexical`）。
+    lexical_builder: Callable[[BusinessApi], AuthorityLookup]
 
     def execute(self, query: RetrievalQuery, *, mode: RetrievalMode, user) -> dict:
         query = plan_retrieval_query(query)
@@ -29,11 +33,9 @@ class RetrieveSubjectsUseCase:
             query = query.model_copy(update={"exclude_subject_ids": list(preference.exclude_subject_ids)})
         result = self.retrieval.retrieve(
             query,
-            token=user.token,
+            lookups=self._lookups(mode, user.token),
             preference=preference,
             personalization_missing=missing,
-            business_search=self.business_searches.get(mode),
-            evidence_lookup=self.evidence_lookup,
         )
         return {
             "available": result.available,
@@ -41,6 +43,17 @@ class RetrieveSubjectsUseCase:
             "personalizationNotice": result.personalization_notice,
             "items": [self._compact(item) for item in result.items],
         }
+
+    def _lookups(self, mode: RetrievalMode, token: str | None) -> RagLookups:
+        """在请求边界绑定一次凭据，检索层不再接触 token。"""
+        api = self.business.for_user(token)
+        return RagLookups(
+            authority=api.batch_subjects,
+            business_search=self.business_search_builders[mode](api),
+            evidence=api.batch_evidence,
+            resolve=api.resolve_evidence,
+            lexical=self.lexical_builder(api),
+        )
 
     @staticmethod
     def _compact(candidate: RetrievalCandidate) -> dict:

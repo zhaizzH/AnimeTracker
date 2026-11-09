@@ -79,7 +79,7 @@ class WishlistPreviewable(PreviewableAction[WishlistPendingAction]):
         for item in pending.items:
             sid = item.subject_id
             name = item.subject_name
-            result = self._business.request("POST", f"/api/client/collections/{sid}/wishlist", token=user.token)
+            result = self._business.for_user(user.token).request("POST", f"/api/client/collections/{sid}/wishlist")
             if isinstance(result, dict) and result.get("error"):
                 if result.get("code") is None:
                     infra_error = True  # 基础设施错误：写入结果不确定，保留待确认动作供重试

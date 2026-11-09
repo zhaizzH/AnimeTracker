@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from app.rag.retrieval import RagRetrievalService
+from app.rag.retrieval import RagLookups, RagRetrievalService
 from app.rag.schemas import RetrievalQuery
 from app.agent.client.rag_tools import build_rag_tools
 
@@ -55,13 +55,27 @@ def _resolver(mapping):
     return resolve
 
 
+class _Service:
+    """服务 + 已绑定 lookups 的测试夹具；``retrieve`` 保持原有调用形状。"""
+
+    def __init__(self, index, authority, business_search, resolver=None):
+        self._service = RagRetrievalService(index, _Embeddings())
+        self._lookups = RagLookups(
+            authority=authority,
+            business_search=business_search,
+            resolve=resolver,
+        )
+
+    def retrieve(self, query, **kwargs):
+        return self._service.retrieve(query, lookups=self._lookups, **kwargs)
+
+
 def _service(index, resolver=None, business_search=None):
-    return RagRetrievalService(
-        index=index,
-        embeddings=_Embeddings(),
-        authority_lookup=_authority,
-        business_search=business_search or (lambda query, token=None: []),
-        resolve_evidence_lookup=resolver,
+    return _Service(
+        index,
+        _authority,
+        business_search or (lambda query: []),
+        resolver,
     )
 
 
@@ -90,7 +104,7 @@ def test_entity_filter_resolves_before_redis_and_filters_candidates():
     index = _Index(rows=[{"subject_id": 1}, {"subject_id": 2}])
     resolver = _resolver({"PERSON": [1]})
     result = _service(index, resolver).retrieve(
-        RetrievalQuery(keywords=["test"], person_ids=[17]), token="token"
+        RetrievalQuery(keywords=["test"], person_ids=[17])
     )
 
     assert result.available is True
@@ -178,15 +192,14 @@ def test_relation_allowlist_fallback_skips_empty_filtered_batch():
             return {"error": "subjectIds must not be empty"}
         return _authority(ids, token=token, exclude_collected=exclude_collected)
 
-    service = RagRetrievalService(
-        index=index,
-        embeddings=_Embeddings(),
-        authority_lookup=authority,
-        business_search=lambda query, token=None: [],
-        resolve_evidence_lookup=resolver,
+    service = _Service(
+        index,
+        authority,
+        lambda query: [],
+        resolver,
     )
     result = service.retrieve(
-        RetrievalQuery(keywords=["test"], relation_subject_ids=[9]), token="token"
+        RetrievalQuery(keywords=["test"], relation_subject_ids=[9])
     )
 
     assert result.available is True

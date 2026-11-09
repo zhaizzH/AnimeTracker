@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+from app.adapters.business_http import HttpBusinessGateway
 from app.agent.client.actions.subject_resolution import (
     build_subject_resolution_tools,
     dedup_ids,
@@ -27,11 +28,15 @@ from app.chat.user import UserInfo
 _USER = UserInfo(user_id=2, username="tester", role="USER", token="token")
 
 
-class FakeBusiness:
-    """Business 网关替身：search / batch / collections 状态检查。"""
+class FakeBusiness(HttpBusinessGateway):
+    """Business 网关替身：search / batch / collections 状态检查。
+
+    ``for_user`` 走真实网关，替身只拦领域方法。
+    """
 
     def __init__(self, *, search_rows=None, search_error=None, subjects=None,
                  batch_error=None, collected=None):
+        super().__init__("http://test")
         self.search_rows = search_rows or []
         self.search_error = search_error
         self.subjects = subjects or {}
@@ -138,7 +143,7 @@ def test_dedup_ids_rejects_bool_and_non_positive() -> None:
 
 def test_filter_authoritative_reports_infra_error() -> None:
     business = FakeBusiness(batch_error={"error": True, "message": "boom"})
-    valid, error = filter_authoritative([1], business, "token")
+    valid, error = filter_authoritative([1], business.for_user("token"))
     assert valid is None
     assert error["error"] is True
     assert business.batch_calls == [([1], False)]

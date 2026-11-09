@@ -10,9 +10,8 @@ from dataclasses import dataclass
 from typing import Any
 
 
-from app.rag.retrieval import RagRetrievalService
+from tests.rag._harness import build_retrieval, build_use_case
 from app.rag.schemas import RetrievalQuery
-from app.rag.use_case import RetrieveSubjectsUseCase
 
 
 @dataclass(frozen=True)
@@ -82,7 +81,7 @@ class TestRedisFailure:
 
     def test_fallback_to_business(self):
         """Redis 故障 → Business 搜索 → 权威回查 → 返回结果。"""
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=_MockIndex(),  # 所有搜索都抛异常
             embeddings=_MockEmbeddings(),
             authority_lookup=_mock_authority,
@@ -96,7 +95,7 @@ class TestRedisFailure:
 
     def test_fallback_with_evidence(self):
         """Redis 故障 + Evidence 可用 → Business 降级 + Evidence 回查。"""
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=_MockIndex(),
             embeddings=_MockEmbeddings(),
             authority_lookup=_mock_authority,
@@ -116,7 +115,7 @@ class TestEmbeddingFailure:
 
     def test_lexical_only(self):
         """Embedding 失败 → 仅 BM25 → 正常返回。"""
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=_MockIndex(
                 _lexical_fn=lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}],
                 _semantic_fn=None,
@@ -131,7 +130,7 @@ class TestEmbeddingFailure:
 
     def test_embedding_failure_with_evidence(self):
         """Embedding 失败 + Evidence 可用 → BM25 + Evidence 回查。"""
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=_MockIndex(
                 _lexical_fn=lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}],
             ),
@@ -156,7 +155,7 @@ class TestBusinessFailure:
         def failing_authority(ids, token=None, exclude_collected=False):
             return {"error": True, "message": "Business unavailable"}
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=_MockIndex(
                 _lexical_fn=lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}],
             ),
@@ -178,7 +177,7 @@ class TestBusinessFailure:
         def failing_search(query, token=None):
             return {"error": True}
 
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=_MockIndex(),  # Redis 也失败
             embeddings=_MockEmbeddings(),
             authority_lookup=failing_authority,
@@ -195,7 +194,7 @@ class TestEvidenceFailure:
 
     def test_evidence_exception_is_fail_closed(self):
         """Evidence 抛异常 → 不返回未经证据回查的候选。"""
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=_MockIndex(
                 _lexical_fn=lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}],
             ),
@@ -212,7 +211,7 @@ class TestEvidenceFailure:
 
     def test_evidence_error_response_is_fail_closed(self):
         """Evidence 返回错误 → 不返回未经证据回查的候选。"""
-        service = RagRetrievalService(
+        service = build_retrieval(
             index=_MockIndex(
                 _lexical_fn=lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}],
             ),
@@ -231,27 +230,45 @@ class TestEvidenceFailure:
 class TestUseCaseEvidenceIntegration:
     """use_case 层应正确传递证据字段到输出。"""
 
+    def test_use_case_binds_request_token(self):
+        """检索层收到的调用面必须绑定请求用户的 token（唯一绑定点）。"""
+
+        class MockPreferenceProvider:
+            def load(self, user_id, token):
+                return None, False
+
+        use_case = build_use_case(
+            index=_MockIndex(lambda expression, limit=50: [{"subject_id": 1}]),
+            embeddings=_MockEmbeddings(),
+            preference_provider=MockPreferenceProvider(),
+            authority_lookup=_mock_authority,
+            business_search=_mock_business_search,
+            evidence_lookup=_mock_evidence,
+        )
+
+        class MockUser:
+            user_id = 1
+            token = "tkn-7"
+
+        use_case.execute(RetrievalQuery(keywords=["test"]), mode="search", user=MockUser())
+        assert use_case.business.tokens == ["tkn-7"]
+
     def test_full_evidence_output(self):
         """完整证据链：Redis → Authority → Evidence → use_case 输出。"""
 
         def mock_index_search(expression, limit=50):
             return [{"subject_id": 1, "title": "Test"}]
 
-        service = RagRetrievalService(
-            index=_MockIndex(_lexical_fn=mock_index_search),
-            embeddings=_MockEmbeddings(),
-            authority_lookup=_mock_authority,
-            business_search=_mock_business_search,
-            evidence_lookup=_mock_evidence,
-        )
-
         class MockPreferenceProvider:
             def load(self, user_id, token):
                 return None, False
 
-        use_case = RetrieveSubjectsUseCase(
-            retrieval=service,
+        use_case = build_use_case(
+            index=_MockIndex(_lexical_fn=mock_index_search),
+            embeddings=_MockEmbeddings(),
             preference_provider=MockPreferenceProvider(),
+            authority_lookup=_mock_authority,
+            business_search=_mock_business_search,
             evidence_lookup=_mock_evidence,
         )
 
@@ -280,26 +297,26 @@ class TestUseCaseEvidenceIntegration:
         assert "retrievalScore" in item
         assert "retrievalReason" in item
 
-    def test_no_evidence_still_works(self):
-        """不提供 evidence_lookup 时，use_case 仍正常返回基本字段。"""
+    def test_missing_evidence_response_fails_closed(self):
+        """Evidence 无响应时不得把无证据候选放进上下文。
+
+        生产侧始终启用 Evidence（``main.py`` 传 ``api.batch_evidence``），
+        因此「跳过 Evidence」不是可配置路径；无响应即 fail-closed。
+        """
 
         def mock_index_search(expression, limit=50):
             return [{"subject_id": 1, "title": "Test"}]
-
-        service = RagRetrievalService(
-            index=_MockIndex(_lexical_fn=mock_index_search),
-            embeddings=_MockEmbeddings(),
-            authority_lookup=_mock_authority,
-            business_search=_mock_business_search,
-        )
 
         class MockPreferenceProvider:
             def load(self, user_id, token):
                 return None, False
 
-        use_case = RetrieveSubjectsUseCase(
-            retrieval=service,
+        use_case = build_use_case(
+            index=_MockIndex(_lexical_fn=mock_index_search),
+            embeddings=_MockEmbeddings(),
             preference_provider=MockPreferenceProvider(),
+            authority_lookup=_mock_authority,
+            business_search=_mock_business_search,
         )
 
         query = RetrievalQuery(keywords=["test"])
@@ -309,9 +326,6 @@ class TestUseCaseEvidenceIntegration:
             token = "test_token"
 
         result = use_case.execute(query, mode="search", user=MockUser())
-        assert result["available"] is True
-        item = result["items"][0]
-        assert item["subjectId"] == 1
-        assert item["summaryExcerpt"] == ""
-        assert item["matchedTags"] == []
-        assert item["sourceRefs"] == ["https://bgm.tv/subject/1"]
+        assert result["available"] is False
+        assert result["items"] == []
+        assert result["reason"] == "evidence_unavailable"

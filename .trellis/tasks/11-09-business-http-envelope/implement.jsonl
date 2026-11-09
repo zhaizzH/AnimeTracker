@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "Java Result{code,message,data} 与 HTTP 状态码同值，决定 REJECTED/UNAVAILABLE 只能按 code 分"}
+{"file": ".trellis/spec/backend/contract-tests.md", "reason": "契约测试按 file:line 定位调用点，本次改动 6 个文件必然触发白名单漂移"}
+{"file": ".trellis/spec/backend/write-operations.md", "reason": "写链路要求：确认门禁与 pending action 版本，迁移 save_collection 消费点时不能削弱"}
+{"file": ".trellis/spec/adr/0005-java-business-as-sole-agent-proxy-and-auth-boundary.md", "reason": "Business 是唯一代理与认证边界，envelope 必须保留 401 的用户可见语义"}

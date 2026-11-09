@@ -20,7 +20,7 @@ class HttpBusinessGateway(BusinessGateway):
         self._timeout = timeout_seconds
 
     def for_user(self, token: str | None) -> BusinessApi:
-        """绑定凭据；这是调用点的迁移目标（见 ADR 0005 的单入口/单认证边界）。"""
+        """绑定凭据；调用方唯一的认证入口（ADR 0005 的单入口/单认证边界）。"""
         return BoundBusinessGateway(self, token)
 
     def request(
@@ -148,11 +148,11 @@ class HttpBusinessGateway(BusinessGateway):
 class BoundBusinessGateway(BusinessApi):
     """把 token 绑定在构造上的 Business 调用面。
 
-    expand 期与 `BusinessGateway` 并存：调用点分批从「每次传 token」迁到这里，
-    迁完之后再从网关方法上删掉 `token` 参数（contract）。
+    网关的带 token 方法（``HttpBusinessGateway`` 的私有实现）只由这里调用；
+    其余代码一律通过 ``for_user(token)`` 拿绑定实例。
     """
 
-    def __init__(self, inner: BusinessGateway, token: str | None) -> None:
+    def __init__(self, inner: HttpBusinessGateway, token: str | None) -> None:
         self._inner = inner
         self._token = token
 

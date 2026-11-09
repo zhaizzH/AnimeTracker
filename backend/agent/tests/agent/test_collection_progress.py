@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app.adapters.business_http import HttpBusinessGateway
 from app.agent.client.actions.collection_progress import build_collection_progress_tools
 from app.chat.pending_action import CollectionProgressPendingAction
 from app.chat.pending_events import (
@@ -37,10 +38,14 @@ def _preview_response(*, preview_id: str = "p-1") -> dict:
         ],
     }
 
-class _Business:
-    """记录每次请求，按脚本返回响应。"""
+class _Business(HttpBusinessGateway):
+    """记录每次请求，按脚本返回响应。
+
+    继承真实网关：``for_user`` 的绑定逻辑由被测代码提供，替身只拦 ``request``。
+    """
 
     def __init__(self, responses: list[dict | None] | None = None) -> None:
+        super().__init__("http://test")
         self.calls: list[tuple] = []
         self._responses = list(responses or [])
 

@@ -2,7 +2,7 @@ import logging
 from array import array
 from contextlib import asynccontextmanager
 import math
-from typing import Any
+from typing import Any, Callable
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -31,7 +31,8 @@ from app.agent.dependencies import AgentDependencies
 from app.agent.graph import build_graph
 from app.adapters.subprocess.import_job import SubprocessImportJobLauncher
 from app.config import resolve_llm_provider, settings
-from app.rag.retrieval import RagRetrievalService
+from app.agent.ports import BusinessApi
+from app.rag.retrieval import AuthorityLookup, RagRetrievalService
 from app.rag.schemas import RetrievalQuery
 from app.rag.use_case import RetrieveSubjectsUseCase
 from app.shared.observability import configure_logging, trace_context_middleware
@@ -66,66 +67,82 @@ class _NoPreferenceProvider:
         return None, False
 
 
-def _business_fallbacks(business):
-    def search(query: RetrievalQuery, *, token: str | None) -> dict | list:
-        text = query.semantic_query or " ".join(query.keywords)
-        return business.search_subjects(text, token=token, size=_MAX_CANDIDATES)
+def _business_search_builders() -> tuple[
+    dict[str, Callable[[BusinessApi], AuthorityLookup]],
+    Callable[[BusinessApi], AuthorityLookup],
+]:
+    """按 mode 返回构造器：给一个已绑定凭据的 api，得到无 token 参数的检索函数。
 
-    def discover(query: RetrievalQuery, *, token: str | None) -> dict | list:
-        if query.year_from == query.year_to and query.year_from and query.quarter:
-            return business.request(
+    绑定发生在请求边界（``BusinessGateway.for_user``），
+    检索层拿到的是已带凭据的调用面。
+    """
+
+    def search(api):
+        def run(query: RetrievalQuery) -> dict | list:
+            text = query.semantic_query or " ".join(query.keywords)
+            return api.search_subjects(text, size=_MAX_CANDIDATES)
+
+        return run
+
+    def discover(api):
+        def run(query: RetrievalQuery) -> dict | list:
+            if query.year_from == query.year_to and query.year_from and query.quarter:
+                return api.request(
+                    "GET",
+                    "/api/client/subjects/season",
+                    params={"year": query.year_from, "quarter": query.quarter, "page": 1, "size": _MAX_CANDIDATES},
+                )
+            return api.request(
                 "GET",
-                "/api/client/subjects/season",
-                params={"year": query.year_from, "quarter": query.quarter, "page": 1, "size": _MAX_CANDIDATES},
-                token=token,
+                "/api/client/subjects",
+                params={"sort": "collectionTotal", "order": "desc", "page": 1, "size": _MAX_CANDIDATES},
             )
-        return business.request(
-            "GET",
-            "/api/client/subjects",
-            params={"sort": "collectionTotal", "order": "desc", "page": 1, "size": _MAX_CANDIDATES},
-            token=token,
-        )
 
-    def recommend(_query: RetrievalQuery, *, token: str | None) -> dict | list:
-        return business.request(
-            "GET",
-            "/api/client/subjects",
-            params={"sort": "collectionTotal", "order": "desc", "page": 1, "size": _MAX_CANDIDATES},
-            token=token,
-        )
+        return run
 
-    def lexical(query: RetrievalQuery, *, token: str | None) -> dict | list:
-        """由业务侧提供的带版本 MySQL FULLTEXT 契约。
+    def recommend(api):
+        def run(_query: RetrievalQuery) -> dict | list:
+            return api.request(
+                "GET",
+                "/api/client/subjects",
+                params={"sort": "collectionTotal", "order": "desc", "page": 1, "size": _MAX_CANDIDATES},
+            )
 
-        该接口刻意与旧版 subject 搜索分离：
-        它必须从同一个活动发布中返回 ``indexVersion`` 与 ``items``。
-        在业务侧提供之前，适配器返回显式错误，
-        检索服务回退到旧版权威搜索。
-        """
-        text = query.semantic_query or " ".join(query.keywords)
-        payload = {
-            "q": text,
-            "tags": list(query.meta_tags),
-            "scoreMin": query.score_min,
-            "scoreMax": None,
-            "year": query.year_from if query.year_from == query.year_to else None,
-            "weekday": None,
-            # 排除项由类型化 Agent 查询路径实现；它们不是业务白名单，
-            # 绝不能作为 subjectIds 发送。
-            "subjectIds": None,
-            "limit": _MAX_CANDIDATES,
-        }
-        lexical = getattr(business, "lexical_search", None)
-        if callable(lexical):
-            return lexical(payload, token=token)
-        return business.request("POST", "/api/client/subjects/lexical-search", json_body=payload, token=token)
+        return run
 
-    return {"search": search, "discover": discover, "recommend": recommend, "lexical": lexical}
+    def lexical(api):
+        def run(query: RetrievalQuery) -> dict | list:
+            """由业务侧提供的带版本 MySQL FULLTEXT 契约。
+
+            该接口刻意与旧版 subject 搜索分离：
+            它必须从同一个活动发布中返回 ``indexVersion`` 与 ``items``。
+            在业务侧提供之前，适配器返回显式错误，
+            检索服务回退到旧版权威搜索。
+            """
+            text = query.semantic_query or " ".join(query.keywords)
+            payload = {
+                "q": text,
+                "tags": list(query.meta_tags),
+                "scoreMin": query.score_min,
+                "scoreMax": None,
+                "year": query.year_from if query.year_from == query.year_to else None,
+                "weekday": None,
+                # 排除项由类型化 Agent 查询路径实现；它们不是业务白名单，
+                # 绝不能作为 subjectIds 发送。
+                "subjectIds": None,
+                "limit": _MAX_CANDIDATES,
+            }
+            return api.lexical_search(payload)
+
+        return run
+
+    modes = {"search": search, "discover": discover, "recommend": recommend}
+    return modes, lexical
 
 
 def _build_agent_dependencies(model_configs, prompts, import_service) -> AgentDependencies:
     business = HttpBusinessGateway(settings.backend_base_url)
-    fallbacks = _business_fallbacks(business)
+    search_builders, lexical_builder = _business_search_builders()
     if settings.rag_enabled:
         rag_redis = redis.Redis.from_url(settings.effective_rag_redis_url)
         index = RedisSubjectIndex(rag_redis)
@@ -141,21 +158,15 @@ def _build_agent_dependencies(model_configs, prompts, import_service) -> AgentDe
         index = _UnavailableIndex()
         embeddings = _UnavailableEmbeddings()
         preference_provider = _NoPreferenceProvider()
-    retrieval = RagRetrievalService(
-        index,
-        embeddings,
-        authority_lookup=business.batch_subjects,
-        business_search=fallbacks["search"],
-        evidence_lookup=business.batch_evidence,
-        resolve_evidence_lookup=business.resolve_evidence,
-        lexical_search=fallbacks["lexical"],
-    )
+    retrieval = RagRetrievalService(index, embeddings)
     return AgentDependencies(
         business=business,
         retrieval=RetrieveSubjectsUseCase(
             retrieval=retrieval,
             preference_provider=preference_provider,
-            business_searches=fallbacks,
+            business=business,
+            business_search_builders=search_builders,
+            lexical_builder=lexical_builder,
         ),
         llm_factory=AgentLlmFactory(settings, model_configs),
         prompt_repository=prompts,

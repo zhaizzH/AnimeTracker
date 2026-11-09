@@ -32,10 +32,9 @@ class CollectionProgressPreviewable(PreviewableAction[CollectionProgressPendingA
         self._business = business
 
     def do_execute(self, *, pending: CollectionProgressPendingAction, user: UserInfo):
-        return self._business.request(
+        return self._business.for_user(user.token).request(
             "POST",
             f"/api/client/collections/progress-preview/{pending.preview_id}/execute",
-            token=user.token,
         )
 
     def classify_result(self, *, result, pending: CollectionProgressPendingAction, user: UserInfo):
@@ -69,7 +68,7 @@ def build_collection_progress_tools(business: BusinessGateway):
         err = _require_user(user)
         if err:
             return err
-        data = business.request("POST", "/api/client/collections/progress-preview", token=user.token)
+        data = business.for_user(user.token).request("POST", "/api/client/collections/progress-preview")
         # 网关对空成功信封返回 None（business_http.py:68），非 dict 即无可用预览。
         if isinstance(data, dict) and not data.get("error") and data.get("previewId"):
             emit_pending_action_set(_preview_data_to_pending_action(data, user))

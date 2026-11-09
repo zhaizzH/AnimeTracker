@@ -33,11 +33,10 @@ class RedisUserPreferenceProvider:
 
     def load(self, user_id: int, token: str | None) -> tuple[UserPreference | None, bool]:
         try:
-            response = self._business.request(
+            response = self._business.for_user(token).request(
                 "GET",
                 "/api/client/collections",
                 params={"page": 1, "size": 100},
-                token=token,
             )
         except Exception:
             return None, False

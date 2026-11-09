@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 
+from app.adapters.business_http import HttpBusinessGateway
 from app.agent.client.actions.collection_progress import CollectionProgressPreviewable
 from app.agent.client.actions.previewable import Clear, Keep, Replace
 from app.chat.pending_action import (
@@ -360,13 +361,14 @@ def test_camel_envelope_alias_is_rejected_not_silently_defaulted() -> None:
 # 5.4 确认必须绑定已存储的版本
 # --------------------------------------------------------------------------- #
 
-class _RecordingGateway:
+class _RecordingGateway(HttpBusinessGateway):
     """记录 execute 收到的路径，用于校验确认动作绑定的是存储中的 preview_id。"""
 
     def __init__(self):
+        super().__init__("http://test")
         self.calls: list[tuple[str, str]] = []
 
-    def request(self, method: str, path: str, *, token=None, json_body=None):
+    def request(self, method: str, path: str, *, token=None, params=None, json_body=None):
         self.calls.append((method, path))
         return {"state": "COMPLETED"}
 

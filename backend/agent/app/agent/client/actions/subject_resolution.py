@@ -42,7 +42,7 @@ from app.agent.client.actions.wishlist import build_wishlist_preview
 from app.agent.client.actions.collection_state import require_user as _require_user
 from app.agent.client.actions.write_guard import is_expired as _is_expired
 from app.agent.middleware import tool_call_status
-from app.agent.ports import BusinessGateway
+from app.agent.ports import BusinessApi, BusinessGateway
 from app.chat.pending_action import (
     SubjectResolutionCandidate,
     SubjectResolutionPendingAction,
@@ -87,10 +87,10 @@ def _candidates_from_rows(
     return candidates
 
 
-def _business_lookup(title: str, user: UserInfo, business: BusinessGateway) -> dict:
+def _business_lookup(title: str, api: BusinessApi) -> dict:
     """Business 首查：唯一精确 → EXACT；非空无唯一精确 → 安全候选；成功空 → 触发 RAG 回退。"""
     try:
-        response = business.search_subjects(title, token=user.token, size=_SEARCH_SIZE)
+        response = api.search_subjects(title, size=_SEARCH_SIZE)
     except Exception:  # noqa: BLE001 - 基础设施错误不得伪装成无结果，也不回退 RAG
         return {"error": {"error": True, "message": "搜索番剧失败，请稍后再试"}}
     if isinstance(response, dict) and response.get("error"):
@@ -210,6 +210,7 @@ def resolve_candidates(
     - ``{"kind": "ok", "survivors": [...], "exact_unique": bool, "query": str}``。
     """
     explicit_id = _safe_subject_id(subject_id)
+    api = business.for_user(user.token)
     if explicit_id is not None:
         candidates = [{"subjectId": explicit_id, "name": "", "matchSource": "EXPLICIT", "matchType": "EXACT"}]
         exact_unique = True
@@ -218,7 +219,7 @@ def resolve_candidates(
         query = (title or "").strip()
         if not query:
             return {"kind": "no_match", "reason": "empty_query"}
-        stage = _business_lookup(query, user, business)
+        stage = _business_lookup(query, api)
         if stage["error"] is not None:
             return {"kind": "error", "response": stage["error"]}
         candidates, exact_unique = stage["candidates"], stage["exact_unique"]
@@ -233,7 +234,7 @@ def resolve_candidates(
     if not ids:
         return {"kind": "no_match", "reason": "no_results"}
 
-    valid, batch_error = filter_authoritative(ids, business, user.token)
+    valid, batch_error = filter_authoritative(ids, api)
     if batch_error is not None:
         return {"kind": "error", "response": batch_error}
 
@@ -359,7 +360,7 @@ def build_subject_resolution_tools(business: BusinessGateway, retrieval: Retriev
             # 保留状态，允许用户重新选择
             return {"error": True, "reason": code, "message": _selection_message(code)}
 
-        valid, batch_error = filter_authoritative([candidate.subject_id], business, user.token)
+        valid, batch_error = filter_authoritative([candidate.subject_id], business.for_user(user.token))
         if batch_error is not None:
             return batch_error
         if candidate.subject_id not in valid:

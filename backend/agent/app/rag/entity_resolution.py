@@ -16,7 +16,6 @@ def is_error(response: Any) -> bool:
 def resolve_entity_subject_ids(
     query: RetrievalQuery,
     *,
-    token: str | None,
     resolve_lookup: EntityResolveLookup | None,
 ) -> tuple[list[int] | None, str | None]:
     """在触碰索引前先通过业务侧解析类型化实体 ID。
@@ -41,7 +40,7 @@ def resolve_entity_subject_ids(
         if not entity_ids:
             continue
         try:
-            response = resolve_lookup(entity_type, list(entity_ids), token=token)
+            response = resolve_lookup(entity_type, list(entity_ids))
         except Exception:
             return [], "entity_resolution_unavailable"
         if is_error(response):

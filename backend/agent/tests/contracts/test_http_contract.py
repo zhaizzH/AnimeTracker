@@ -632,7 +632,7 @@ def test_lexical_search_payload_shape() -> None:
     """从构造侧覆盖被豁免的运行时 payload（D4）。
 
     ``lexical_search`` 的字段无法从调用点静态判定，但构造点是单一的
-    （``main.py`` 的 ``_business_fallbacks``），故直接断言契约 schema 包含
+    （``main.py`` 的 ``_business_search_builders``），故直接断言契约 schema 包含
     构造器发出的每个键，且必填项一致。
     """
     import ast as _ast

@@ -99,8 +99,8 @@ class SetCollectionTypePreviewable(PreviewableAction[SetCollectionTypePendingAct
         self._business = business
 
     def do_execute(self, *, pending: SetCollectionTypePendingAction, user: UserInfo):
-        return self._business.save_collection(
-            pending.subject_id, collection_type=pending.target_type, token=user.token
+        return self._business.for_user(user.token).save_collection(
+            pending.subject_id, collection_type=pending.target_type
         )
 
     def classify_result(self, *, result, pending: SetCollectionTypePendingAction, user: UserInfo):

@@ -6,9 +6,12 @@
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 from typing import Any
 
-from app.agent.ports import BusinessApi, BusinessGateway
+import pytest
+
+from app.agent.ports import BusinessApi, BusinessEnvelope, BusinessGateway, BusinessOutcome
 from app.adapters.business_http import BoundBusinessGateway, HttpBusinessGateway
 
 
@@ -106,3 +109,56 @@ class TestProtocolShape:
 
     def test_gateway_protocol_declares_for_user(self):
         assert hasattr(BusinessGateway, "for_user")
+
+
+class TestOutcomeContract:
+    """`BusinessOutcome` 是消费方「重试 / 降级 / 告知用户」的唯一判据。
+
+    钉两类东西：枚举值与线上日志的绑定（改值等于改监控），以及三种派生属性的
+    真值表（多写一个 True 会让写操作在超时后被重试，重复写）。
+    """
+
+    def test_members_are_stable_wire_values(self):
+        assert {member.name: member.value for member in BusinessOutcome} == {
+            "OK": "ok",
+            "REJECTED": "rejected",
+            "UNAVAILABLE": "unavailable",
+            "UNKNOWN": "unknown",
+        }
+
+    def test_members_serialize_as_plain_strings(self):
+        # str 子类：写进 jsonl 事件与日志时不需要额外转换
+        assert isinstance(BusinessOutcome.UNAVAILABLE, str)
+        assert BusinessOutcome.REJECTED == "rejected"
+
+    @pytest.mark.parametrize(
+        "outcome, ok, retryable, indeterminate",
+        [
+            (BusinessOutcome.OK, True, False, False),
+            (BusinessOutcome.REJECTED, False, False, False),
+            (BusinessOutcome.UNAVAILABLE, False, True, False),
+            (BusinessOutcome.UNKNOWN, False, False, True),
+        ],
+    )
+    def test_derived_flags(self, outcome, ok, retryable, indeterminate):
+        envelope = BusinessEnvelope(outcome=outcome)
+
+        assert envelope.ok is ok
+        assert envelope.retryable is retryable
+        assert envelope.indeterminate is indeterminate
+
+    def test_unknown_is_not_retryable(self):
+        """超时的写操作可能已经生效；重试会重复写。Business 侧虽有 CAS 兑保证，
+        但消费方不能依赖它——判据必须在这里。"""
+        assert BusinessEnvelope(outcome=BusinessOutcome.UNKNOWN).retryable is False
+
+    def test_envelope_is_immutable(self):
+        envelope = BusinessEnvelope(outcome=BusinessOutcome.OK, data=[1])
+
+        with pytest.raises(FrozenInstanceError):
+            envelope.outcome = BusinessOutcome.REJECTED
+
+    def test_error_fields_default_to_empty(self):
+        envelope = BusinessEnvelope(outcome=BusinessOutcome.OK)
+
+        assert (envelope.data, envelope.code, envelope.message) == (None, None, "")

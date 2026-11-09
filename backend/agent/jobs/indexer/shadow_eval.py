@@ -26,7 +26,7 @@ from app.adapters.business_http import HttpBusinessGateway
 from app.adapters.llm.embeddings import DashScopeEmbeddingClient
 from app.adapters.mysql.import_records import get_engine
 from app.adapters.redis.subject_index import RedisSubjectIndex
-from app.rag.retrieval import RagRetrievalService
+from app.rag.retrieval import RagLookups, RagRetrievalService
 from app.rag.schemas import RetrievalQuery
 from app.rag.seasons import season_month_range
 from tests.evals.runner import EvalConfig, evaluate_case, load_golden_dataset
@@ -96,8 +96,7 @@ class ShadowLexicalSearch:
     index_version: str
     limit: int = 50
 
-    def __call__(self, query: RetrievalQuery, *, token: str | None = None) -> dict[str, Any]:
-        del token  # 内部 SQL 路径不接受用户凭据。
+    def __call__(self, query: RetrievalQuery) -> dict[str, Any]:
         sql, params = build_shadow_sql(query, index_version=self.index_version, limit=self.limit)
         with self.engine.connect() as connection:
             rows = connection.execute(text(sql), params).mappings().all()
@@ -248,14 +247,17 @@ def run_shadow_eval(
             f"release profile_version={release_profile_version} 与 SUBJECT projection={projection_profile} 不一致"
         )
     gateway = HttpBusinessGateway(business_url)
+    api = gateway.for_user(token)
     service = RagRetrievalService(
         RedisSubjectIndex(redis_client),
         embedding_client,
-        authority_lookup=gateway.batch_subjects,
-        business_search=lambda _query, *, token: {"items": []},
-        evidence_lookup=gateway.batch_evidence,
-        resolve_evidence_lookup=gateway.resolve_evidence,
-        lexical_search=ShadowLexicalSearch(engine, index_version),
+    )
+    lookups = RagLookups(
+        authority=api.batch_subjects,
+        business_search=lambda _query: {"items": []},
+        evidence=api.batch_evidence,
+        resolve=api.resolve_evidence,
+        lexical=ShadowLexicalSearch(engine, index_version),
     )
     results: list[CaseResult] = []
     failures: list[str] = []
@@ -264,7 +266,7 @@ def run_shadow_eval(
     evidence_candidates = 0
     for case in cases:
         query = RetrievalQuery.model_validate(case.query)
-        result = service.retrieve(query, token=token)
+        result = service.retrieve(query, lookups=lookups)
         retrieved = [item.subject_id for item in result.items]
         candidate_evidence_complete = all(
             isinstance(item.evidence, Mapping) and bool(item.evidence)

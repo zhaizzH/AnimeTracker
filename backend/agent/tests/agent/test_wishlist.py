@@ -1,3 +1,4 @@
+from app.adapters.business_http import HttpBusinessGateway
 from app.agent.client.actions.wishlist import build_wishlist_tools
 from app.chat.pending_events import (
     get_pending_action_event,
@@ -7,7 +8,12 @@ from app.chat.pending_events import (
 from app.chat.user import UserInfo
 
 
-class _Business:
+class _Business(HttpBusinessGateway):
+    """拦 ``request`` 的替身；``for_user`` 走真实网关。"""
+
+    def __init__(self) -> None:
+        super().__init__("http://test")
+
     def request(self, method, path, *, token=None, params=None, json_body=None):
         assert method == "GET"
         assert path.endswith("/collections/84")

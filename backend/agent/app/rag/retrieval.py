@@ -52,6 +52,21 @@ class RetrievalResult:
 AuthorityLookup = Callable[..., dict | list]
 EvidenceLookup = Callable[..., dict | list]
 
+
+@dataclass(frozen=True)
+class RagLookups:
+    """一次检索所需的、已绑定用户凭据的 Business 调用面。
+
+    绑定发生在请求边界（``BusinessGateway.for_user``）；检索层不再接触 token。
+    """
+
+    authority: AuthorityLookup
+    business_search: AuthorityLookup
+    evidence: EvidenceLookup | None = None
+    resolve: EntityResolveLookup | None = None
+    lexical: AuthorityLookup | None = None
+
+
 class RagRetrievalService:
     """混合召回只产生经过 Business 权威回查的安全候选。"""
 
@@ -59,37 +74,21 @@ class RagRetrievalService:
         self,
         index: Any,
         embeddings: EmbeddingPort,
-        *,
-        authority_lookup: AuthorityLookup,
-        business_search: AuthorityLookup,
-        evidence_lookup: EvidenceLookup | None = None,
-        resolve_evidence_lookup: EntityResolveLookup | None = None,
-        lexical_search: AuthorityLookup | None = None,
     ) -> None:
         self._index = index
         self._embeddings = embeddings
-        self._authority_lookup = authority_lookup
-        self._business_search = business_search
-        self._evidence_lookup = evidence_lookup
-        self._resolve_evidence_lookup = resolve_evidence_lookup
-        self._lexical_search = lexical_search
 
     def retrieve(
         self,
         query: RetrievalQuery,
         *,
-        token: str | None = None,
+        lookups: RagLookups,
         preference: Mapping[int | str, float] | UserPreference | None = None,
         personalization_missing: bool = False,
-        business_search: AuthorityLookup | None = None,
-        evidence_lookup: EvidenceLookup | None = None,
-        resolve_evidence_lookup: EntityResolveLookup | None = None,
-        lexical_search: AuthorityLookup | None = None,
     ) -> RetrievalResult:
         entity_subject_ids, entity_resolution_error = resolve_entity_subject_ids(
             query,
-            token=token,
-            resolve_lookup=resolve_evidence_lookup or self._resolve_evidence_lookup,
+            resolve_lookup=lookups.resolve,
         )
         if entity_resolution_error:
             return self._complete(
@@ -111,8 +110,7 @@ class RagRetrievalService:
                 vector = self._embeddings.embed_documents([query.semantic_query])[0]
             except Exception:
                 vector = None
-        effective_evidence = evidence_lookup or self._evidence_lookup
-        effective_lexical = lexical_search or self._lexical_search
+        effective_lexical = lookups.lexical
         # 实体关系是权威白名单。存在文本意图时，只要词法/向量结果
         # 有候选就保留；仅当该结果为空时，才用完整白名单
         # 作为有界索引的兜底。
@@ -127,7 +125,7 @@ class RagRetrievalService:
                 # 缺少版本号的响应必须失败即闭合。
                 if effective_lexical is None:
                     raise RuntimeError("MySQL 词法检索适配器不可用")
-                lexical_payload = effective_lexical(query, token=token)
+                lexical_payload = effective_lexical(query)
                 version = index_version(lexical_payload)
                 if not version:
                     raise RuntimeError("Business 词法响应缺少 indexVersion")
@@ -157,7 +155,7 @@ class RagRetrievalService:
                     entity_candidates_exhausted = entity_subject_ids is not None
                     continue
                 result = self._authoritative_result(
-                    candidates, query, token, preference, effective_evidence,
+                    candidates, query, lookups, preference,
                 )
                 if entity_subject_ids and result.available and (not textual_intent or not result.items):
                     # 词法/向量存储刻意只返回有界的 top-N 窗口。
@@ -167,9 +165,8 @@ class RagRetrievalService:
                     allowlist_result = self._authoritative_allowlist_result(
                         entity_subject_ids,
                         query,
-                        token,
+                        lookups,
                         preference,
-                        effective_evidence,
                     )
                     if not allowlist_result.available:
                         return self._complete(allowlist_result, personalization_missing)
@@ -195,7 +192,7 @@ class RagRetrievalService:
             not textual_intent or not lexical or not semantic or entity_candidates_exhausted
         ):
             entity_result = self._authoritative_allowlist_result(
-                entity_subject_ids, query, token, preference, effective_evidence
+                entity_subject_ids, query, lookups, preference
             )
             if not entity_result.available or entity_result.items:
                 return self._complete(entity_result, personalization_missing)
@@ -204,10 +201,8 @@ class RagRetrievalService:
             return self._complete(
                 self._business_fallback(
                     query,
-                    token,
+                    lookups,
                     preference,
-                    business_search or self._business_search,
-                    effective_evidence,
                     entity_subject_ids,
                 ),
                 personalization_missing,
@@ -219,9 +214,8 @@ class RagRetrievalService:
         self,
         subject_ids: Sequence[int],
         query: RetrievalQuery,
-        token: str | None,
+        lookups: RagLookups,
         preference: Mapping[int | str, float] | UserPreference | None,
-        evidence_lookup: EvidenceLookup | None,
     ) -> RetrievalResult:
         """回查完整实体 allowlist，避免索引 top-N 截断关系结果。"""
         safe_items: dict[int, RetrievalCandidate] = {}
@@ -237,9 +231,8 @@ class RagRetrievalService:
             result = self._authoritative_result(
                 candidates,
                 query,
-                token,
+                lookups,
                 preference,
-                evidence_lookup,
                 result_limit=len(candidates),
             )
             if not result.available:
@@ -265,13 +258,12 @@ class RagRetrievalService:
         self,
         candidates: Sequence[RetrievalCandidate],
         query: RetrievalQuery,
-        token: str | None,
+        lookups: RagLookups,
         preference: Mapping[int | str, float] | UserPreference | None,
-        evidence_lookup: EvidenceLookup | None = None,
         result_limit: int = _MAX_RESULTS,
     ) -> RetrievalResult:
         try:
-            response = self._authority_lookup([item.subject_id for item in candidates[:50]], token=token, exclude_collected=True)
+            response = lookups.authority([item.subject_id for item in candidates[:50]], exclude_collected=True)
         except Exception:
             return RetrievalResult(available=False, items=[], reason="business_unavailable")
         if is_error(response):
@@ -295,8 +287,8 @@ class RagRetrievalService:
             if candidate.subject_id in details_by_id
             and is_safe_authority_detail(details_by_id[candidate.subject_id], query)
         ]
-        if safe and evidence_lookup is not None:
-            safe, evidence_ok = enrich_evidence(safe, token, evidence_lookup)
+        if safe and lookups.evidence is not None:
+            safe, evidence_ok = enrich_evidence(safe, lookups.evidence)
             if not evidence_ok:
                 # Evidence 是数据进入 Agent 上下文前的最终权威边界。
                 # 部分失败或整体失败的响应绝不能静默回退到
@@ -324,14 +316,12 @@ class RagRetrievalService:
     def _business_fallback(
         self,
         query: RetrievalQuery,
-        token: str | None,
+        lookups: RagLookups,
         preference: Mapping[int | str, float] | UserPreference | None,
-        business_search: AuthorityLookup,
-        evidence_lookup: EvidenceLookup | None = None,
         allowed_subject_ids: list[int] | None = None,
     ) -> RetrievalResult:
         try:
-            response = business_search(query, token=token)
+            response = lookups.business_search(query)
         except Exception:
             return RetrievalResult(available=False, items=[], reason="business_unavailable")
         if is_error(response):
@@ -362,7 +352,7 @@ class RagRetrievalService:
             )
         if not candidates:
             return RetrievalResult(available=True, items=[])
-        return self._authoritative_result(candidates, query, token, preference, evidence_lookup)
+        return self._authoritative_result(candidates, query, lookups, preference)
 
     # ---- 测试契约委托：既有测试直调这些私有方法，保留薄转发。----
     from app.rag.lexical import build_expression

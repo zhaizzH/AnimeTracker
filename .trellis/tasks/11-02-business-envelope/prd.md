@@ -24,11 +24,11 @@
 
 ## 验收
 
-- [ ] 三处信封解析（`items_of` / `safe_resolved_subject_ids` / `_search_rows`）至少两处改为调用 `BusinessEnvelope`
-- [ ] `ports.py` 里 `token: str | None` 的出场次数从 7 降到 0（网关方法签名内）
-- [ ] `token` 泄漏到调用方的地方由各自的构造函数承担；行为（401 透传、错误体形状）不变
-- [ ] `tests/contracts/test_http_contract.py` 全绿（749 行，断言的是形状，不是键名优先级）
-- [ ] 新增用例：三条不同的信封形状（`items` / `content` / 裸 list）走同一个解析器得到同一结果
+- [x] 三处信封解析（`items_of` / `safe_resolved_subject_ids` / `_search_rows`）至少两处改为调用 `BusinessEnvelope`
+- [x] `ports.py` 里 `token: str | None` 的出场次数从 7 降到 0（网关方法签名内；唯一保留的是绑定点 `for_user(token)`）
+- [x] `token` 泄漏到调用方的地方由各自的构造函数承担；行为（401 透传、错误体形状）不变
+- [x] `tests/contracts/test_http_contract.py` 全绿（749 行，断言的是形状，不是键名优先级）
+- [x] 新增用例：三条不同的信封形状（`items` / `content` / 裸 list）走同一个解析器得到同一结果
 
 ## 测什么（接缝）
 
@@ -126,3 +126,114 @@
 
 `app/agent/client/actions/*` 与 `app/agent/client/collections.py` 以外的 15 个调用点；每处迁移前先确认
 该工具有直接用例，没有就先补——否则与这次一样，改错也不会红。
+
+## 实施记录 · 第 4 片（client 与 RAG 迁移 / contract）
+
+第 3 片之后剩 8 处调用点仍传 `token`。本片一次收完，并删掉网关方法上的 7 个 `token` 参数。
+
+### 先撞到的约束：RAG 是单例
+
+`main.py:144` 构造一次 `RagRetrievalService`，全进程共用；token 按请求从 `user.token` 进入。
+所以 `for_user` **不能**放在构造期（会把一个用户的凭据绑进单例）。
+绑定点落在 `RetrieveSubjectsUseCase._lookups(mode, token)`，检索层由此不再接触 token。
+
+- 新增 `RagLookups`（frozen dataclass）：`authority` / `business_search` / `evidence` / `resolve` / `lexical`。
+- `RagRetrievalService.retrieve(query, *, lookups, ...)` 取代原来的 5 个 per-call 覆盖参数 + `token`。
+- `authority.enrich_evidence(candidates, evidence_lookup)`、`entity_resolution.resolve_entity_subject_ids(query, resolve_lookup=)` 去掉 `token`。
+- `main.py._business_fallbacks(business)` 改为 `_business_search_builders()`：每个 mode 返回「api → 检索函数」的构造器。
+- `shadow_eval.py` 用 `gateway.for_user(token)` 建同样的 lookups。
+
+### client 侧
+
+5 处（collection_progress ×2、collection_state、collection_type、wishlist）+ `subject_resolution` 两处 + `subject_authority.filter_authoritative`：
+函数签名从 `(ids, business, token)` 改成 `(ids, api)`，调用点绑定一次。另有 `redis/user_preference.load` 改 `for_user`。
+
+### ports.py 的终点形态
+
+`BusinessGateway` 只剩 `for_user(token) -> BusinessApi`；七个带 token 的方法是
+`HttpBusinessGateway` 的实现细节，只由 `BoundBusinessGateway` 调用。
+
+### 测试替身：继承真实网关
+
+第 3 片的教训（替身自己实现 `for_user` = 假绿）推广到全部替身：
+`test_collection_progress` / `test_collection_type` / `test_wishlist` / `test_subject_resolution` /
+`test_graph_post_routing` / `test_preview_contract` 的替身改为继承 `HttpBusinessGateway`，只覆盖 `request` 或领域方法。
+
+RAG 侧新增 `tests/rag/_harness.py`：`build_retrieval(...)` / `build_use_case(...)` 把「服务 + 已绑定 lookups」绑成对象，
+`retrieve(token=...)` 仍被接受并忽略，因此既有断言无需改写。
+
+### 一条死路径测试被改写
+
+`test_fault_matrix.py::test_no_evidence_still_works` 断言「不提供 evidence_lookup 时照常返回」。
+生产侧始终传 `api.batch_evidence`，该分支不可达。改为
+`test_missing_evidence_response_fails_closed`：无 Evidence 响应即 fail-closed（`evidence_unavailable`）。
+
+### 变异验证
+
+- `use_case._lookups` 里 `for_user(token)` → `for_user(None)`：`test_use_case_binds_request_token` 转红（本片新增该用例才拦得住）。
+- `BoundBusinessGateway.request` 不注入 token：`test_collection_read_tools` 4 条转红。
+- 两处均已还原（`cp` 备份 + 覆盖，未用 `git checkout HEAD --`）。
+
+### 结果
+
+`pytest` 1026 passed；`ruff check .` 全绿。契约测试未因行号漂移转红（`business_http.py` 行数未变）。
+
+## 实施记录 · 第 4 片之一（outcome 字段）
+
+接口签名收窄的前半步：先把「这次调用发生了什么」定成类型，再改适配器。
+
+### 加了什么
+
+`app/agent/ports.py`：
+
+- `BusinessOutcome(str, Enum)`：`ok` / `rejected` / `unavailable` / `unknown`。`str` 子类，
+  写进 jsonl 事件与日志时不需要转换。
+- `BusinessEnvelope`（`@dataclass(frozen=True)`）：`outcome` / `data` / `code` / `message`，
+  三个派生属性 `ok` / `retryable` / `indeterminate`。
+- `BusinessApi` 的 7 个方法返回 `dict | list | None` → `BusinessEnvelope`。
+
+### 为什么是四个值
+
+- `429` 归 `unavailable` 不归 `rejected`：它虽是 4xx，但用户要做的是「等一会儿」，
+  不是「改请求」。
+- `indeterminate`（超时）与 `retryable`（连接失败/5xx）必须分开。超时的写操作
+  Business 可能已经收到，重试会重复写。Business 侧虽然全是绝对值覆盖或 CAS
+  （`CollectionProgressItemExecutor` 用原值做 CAS），但那是对账的**安全前提**，
+  不是让消费方可以重试的理由——判据留在信封里。
+
+### 当前不一致（下一步必须接上）
+
+`ports.py` 已声明 `BusinessEnvelope`，但 `HttpBusinessGateway.request` 仍返回
+`{"error": True, ...}`。`BusinessApi` 是 `@runtime_checkable` Protocol，只校验方法名，
+所以这个不一致**不会让任何测试转红**，只会在评审时暴露。
+
+下一片：`business_http.py` 的三个 `except` 各造一个 outcome，`business_envelope.py`
+新增 `classify(response)`，30 个调用点从 `is_error(...)` 改为 `envelope.ok`。
+
+### 变异验证
+
+- `retryable` 改成 `outcome is not REJECTED`（把 `UNKNOWN` 放进来）→ 3 条转红。
+- `ok` 改成 `outcome is not REJECTED`（把 `UNAVAILABLE`/`UNKNOWN` 放进来）→ 2 条转红。
+- 两处均已还原（`cp` 备份 + 覆盖）。
+
+### 结果
+
+`pytest` 1035 passed（新增 9 条 outcome 用例）；`ruff check app tests` 全绿。
+
+## 审查修订（两轴评审后）
+
+- **P1（已修）**：`BusinessGateway` 收成只剩 `for_user` 后，`agent/tools/subject_catalog.py`（9 处）与
+  `navigation_emitter.py:93` 仍在 `BusinessGateway` 类型上调 `.request(...)`，契约漂移且无类型检查拦得住。
+  修法不是给它们绑 token：`SecurityConfig.java:80-85` 里 `GET /api/client/subjects/**`、`GET /api/client/tags/**`、
+  `POST /subjects/batch`、`POST /subjects/lexical-search`、`POST /evidence/*` 都是 `permitAll`。
+  于是新增窄端口 `PublicCatalogPort`（无凭据的公开目录读），`BusinessGateway` 继承它；
+  需要身份的调用仍然只能走 `for_user(token)`。运行时零变化。
+- **P2（已修）**：`RetrieveSubjectsUseCase.search_builders` 把三个 mode 与 `"lexical"` 混在一个 `Mapping[str, ...]` 里。
+  拆成 `business_search_builders`（键 = `RetrievalMode`）与 `lexical_builder`。
+- **P2（已修）**：`tests/contracts/test_http_contract.py` 文档串仍指 `main.py::_business_fallbacks`（已改名）。
+- **P2（已修）**：`agent-guidelines.md:291` 的守卫行号在本次改动后全部漂移，按实际行号重写。
+- **P2（未修，记为后续）**：`RagLookups.evidence` 仍可缺省，`retrieval.py` 保留「未配置 Evidence 时用 authority details」的
+  `elif safe:` 分支。生产两侧都必然传 `batch_evidence`（`use_case.py`、`shadow_eval.py`），该分支不可达；
+  ADR 0011 也没被违反（它约束的是「enrich 之后不得返回部分结果」）。把字段改成必填要让 20 多处实体过滤用例
+  补 Evidence 桩，属于另一个改动。
+- **记录项**：`tests/rag/_harness.py` 的 `retrieve(..., token=...)` 兼容参数是有意保留的（既有断言不改写）。

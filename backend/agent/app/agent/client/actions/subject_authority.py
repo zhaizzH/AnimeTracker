@@ -12,7 +12,7 @@ from app.agent.client.actions.candidate_matcher import (  # noqa: SLF001 — 跨
     _safe_subject_id,
     dedup_ids,
 )
-from app.agent.ports import BusinessGateway
+from app.agent.ports import BusinessApi
 
 
 def _batch_items(response: Any) -> list[Any]:
@@ -38,8 +38,7 @@ def _is_safe_batch_item(item: Any) -> bool:
 
 def filter_authoritative(
     subject_ids: list[int],
-    business: BusinessGateway,
-    token: str | None,
+    api: BusinessApi,
 ) -> tuple[dict[int, dict] | None, dict | None]:
     """调用 ``/batch(excludeCollected=false)`` 并只保留安全候选。
 
@@ -49,7 +48,7 @@ def filter_authoritative(
     if not ids:
         return {}, None
     try:
-        response = business.batch_subjects(ids, token=token, exclude_collected=False)
+        response = api.batch_subjects(ids, exclude_collected=False)
     except Exception:  # noqa: BLE001 - 网络/适配器异常按基础设施错误处理
         return None, {"error": True, "message": "校验番剧失败，请稍后再试"}
     if isinstance(response, dict) and response.get("error"):

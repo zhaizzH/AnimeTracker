@@ -23,14 +23,13 @@ def index_version(response: Any) -> str | None:
 
 def enrich_evidence(
     candidates: list[Any],
-    token: str | None,
     evidence_lookup: EvidenceLookup,
 ) -> tuple[list[Any], bool]:
     """批量回查 Evidence API；失败或部分结果时 fail-closed。"""
     from dataclasses import replace
 
     try:
-        response = evidence_lookup([c.subject_id for c in candidates], token=token)
+        response = evidence_lookup([c.subject_id for c in candidates])
     except Exception:
         log_event("rag.evidence.enriched", success=False, errorType="exception")
         return [], False

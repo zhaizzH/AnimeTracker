@@ -10,6 +10,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+from app.adapters.business_http import HttpBusinessGateway
 from app.agent.client.actions.turn_state import reset_turn_state, set_turn_state
 from app.agent.dependencies import AgentDependencies
 from app.agent.graph import build_graph
@@ -72,7 +73,12 @@ class _LlmFactory:
             "id": "call_1",
         }])
 
-class _Business:
+class _Business(HttpBusinessGateway):
+    """拦 ``request`` 的网关替身；``for_user`` 走真实实现。"""
+
+    def __init__(self) -> None:
+        super().__init__("http://test")
+
     def request(self, method, path, *, params=None, token=None, json_body=None):  # noqa: ANN001, ANN201
         # 写入链路（/wishlist）与详情回查（/subjects/{id}）返回形态不同
         if method == "POST":

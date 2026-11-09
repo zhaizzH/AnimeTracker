@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+from app.adapters.business_http import HttpBusinessGateway
 from app.agent.client.actions.collection_type import (
     build_collection_type_preview,
     build_collection_type_tools,
@@ -26,9 +27,12 @@ def _valid(name_cn):
     return {"name": name_cn, "nameCn": name_cn, "type": 2, "nsfw": False, "active": True}
 
 
-class FakeBusiness:
+class FakeBusiness(HttpBusinessGateway):
+    """拦领域方法的替身；``for_user`` 走真实网关，凭据绑定由被测代码提供。"""
+
     def __init__(self, *, search_rows=None, subjects=None, collected=None,
                  save_result=None, request_error=None):
+        super().__init__("http://test")
         self.search_rows = search_rows or []
         self.subjects = subjects or {}
         self.collected = collected or {}       # subjectId -> 当前收藏类型
