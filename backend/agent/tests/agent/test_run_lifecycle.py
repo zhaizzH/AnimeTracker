@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from app.chat.runs import ChatRun, RunLifecycle, RunStatus
+from app.chat.events import AgentEvent, AgentEventType
+from app.chat.runs import AbsorbAction, ChatRun, RunLifecycle, RunStatus
 
 
 def _run() -> ChatRun:
@@ -64,3 +65,36 @@ def test_repeated_calls_are_idempotent() -> None:
     run.lifecycle.fail()
 
     assert run.status is RunStatus.FAILED
+
+
+def test_absorb_delivers_while_running() -> None:
+    run = _run()
+    assert run.lifecycle.absorb(AgentEvent(type=AgentEventType.ANSWER, text="hi")) is AbsorbAction.DELIVER
+
+
+def test_absorb_drops_foreign_end() -> None:
+    """END 的唯一生产者是 ``_finish``：外来帧不得提前收尾。"""
+    run = _run()
+    assert run.lifecycle.absorb(AgentEvent(type=AgentEventType.END)) is AbsorbAction.DROP
+
+
+def test_absorb_after_cancel_only_aggregates_answer() -> None:
+    """封存（D6）：stop 后事件不再对外可见，但答案仍要聚合以便落库。"""
+    run = _run()
+    run.lifecycle.cancel()
+
+    assert run.lifecycle.absorb(
+        AgentEvent(type=AgentEventType.ANSWER, text="残句")
+    ) is AbsorbAction.AGGREGATE
+    assert run.lifecycle.absorb(
+        AgentEvent(type=AgentEventType.STATUS, state="error", message="x")
+    ) is AbsorbAction.DROP
+    assert run.lifecycle.absorb(AgentEvent(type=AgentEventType.END)) is AbsorbAction.DROP
+
+
+def test_absorb_drops_empty_answer_after_cancel() -> None:
+    run = _run()
+    run.lifecycle.cancel()
+    assert run.lifecycle.absorb(
+        AgentEvent(type=AgentEventType.ANSWER, text="")
+    ) is AbsorbAction.DROP

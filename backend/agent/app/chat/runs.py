@@ -52,6 +52,14 @@ class RunStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
+class AbsorbAction(str, Enum):
+    """``_drive`` 收到一个事件后该做什么（由生命周期判定，不由调用方猜）。"""
+
+    DELIVER = "deliver"      # 缓冲 + 广播 + 记录工具终态
+    AGGREGATE = "aggregate"  # 只聚合文本，不缓冲、不广播（封存后）
+    DROP = "drop"            # 什么都不做
+
+
 class RunLifecycle:
     """``ChatRun.status`` 的唯一写者。
 
@@ -84,6 +92,20 @@ class RunLifecycle:
     def cancel(self) -> None:
         """用户停止 / 进程关闭 → CANCELLED。"""
         self._transition(RunStatus.CANCELLED)
+
+    def absorb(self, event: AgentEvent) -> AbsorbAction:
+        """决定一个入站事件的去向：交付 / 仅聚合 / 丢弃。
+
+        - ``END`` 丢弃：唯一生产者是 ``_finish``（外来帧不得提前收尾）。
+        - 封存后（CANCELLED）只聚合 ANSWER 文本以便落库，其余丢弃（D6）。
+        """
+        if event.type is AgentEventType.END:
+            return AbsorbAction.DROP
+        if self._run.status is RunStatus.CANCELLED:
+            if event.type is AgentEventType.ANSWER and event.text:
+                return AbsorbAction.AGGREGATE
+            return AbsorbAction.DROP
+        return AbsorbAction.DELIVER
 
 
 @dataclass
@@ -355,13 +377,11 @@ class ChatRunManager:
         turn_token = set_turn_state()
         try:
             async for event in events:
-                if run.status is RunStatus.CANCELLED:
-                    # 封存（D6）：stop 后不再对外可见，但答案仍聚合以便落库
-                    if event.type is AgentEventType.ANSWER and event.text:
-                        aggregated.append(event.text)
+                action = run.lifecycle.absorb(event)
+                if action is AbsorbAction.AGGREGATE:
+                    aggregated.append(event.text)
                     continue
-                if event.type is AgentEventType.END:
-                    # 唯一生产者是 _finish；外来 END 一律丢弃，避免重复或提前收尾。
+                if action is AbsorbAction.DROP:
                     continue
                 if event.type is AgentEventType.STATUS and event.state == "error":
                     failed = True
