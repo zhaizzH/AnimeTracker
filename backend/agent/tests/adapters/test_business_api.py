@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import FrozenInstanceError
-from typing import Any
+from typing import Any, get_type_hints
 
 import pytest
 
@@ -162,3 +163,45 @@ class TestOutcomeContract:
         envelope = BusinessEnvelope(outcome=BusinessOutcome.OK)
 
         assert (envelope.data, envelope.code, envelope.message) == (None, None, "")
+
+
+# --------------------------------------------------------------------------- #
+# 协议一致性：声明与实现必须逐方法对拍
+# --------------------------------------------------------------------------- #
+
+_PROTOCOL_METHODS = (
+    "request",
+    "batch_subjects",
+    "save_collection",
+    "search_subjects",
+    "batch_evidence",
+    "lexical_search",
+    "resolve_evidence",
+)
+
+
+@pytest.mark.parametrize("impl", [HttpBusinessGateway, BoundBusinessGateway])
+@pytest.mark.parametrize("name", _PROTOCOL_METHODS)
+def test_implementation_returns_envelope(impl, name):
+    """``@runtime_checkable`` 只查方法名：返回类型写错时 isinstance 照样通过。
+
+    这条对拍测试才是「协议不说谎」的守卫。缺注解也算失败（``get_type_hints`` 返回空）。
+    """
+    hints = get_type_hints(getattr(impl, name))
+
+    assert hints.get("return") is BusinessEnvelope, (
+        f"{impl.__name__}.{name} 的返回注解是 {hints.get('return')!r}，"
+        "与 BusinessApi 声明的 BusinessEnvelope 不一致"
+    )
+
+
+@pytest.mark.parametrize("impl", [HttpBusinessGateway, BoundBusinessGateway])
+@pytest.mark.parametrize("name", _PROTOCOL_METHODS)
+def test_implementation_covers_protocol_parameters(impl, name):
+    """协议声明的参数，实现必须都能接住（多出的默认参数允许）。"""
+    protocol_params = set(inspect.signature(getattr(BusinessApi, name)).parameters) - {"self"}
+    impl_params = set(inspect.signature(getattr(impl, name)).parameters) - {"self"}
+
+    assert protocol_params <= impl_params, (
+        f"{impl.__name__}.{name} 缺少协议声明的参数：{sorted(protocol_params - impl_params)}"
+    )

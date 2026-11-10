@@ -169,17 +169,28 @@ class BoundBusinessGateway(BusinessApi):
         self._inner = inner
         self._token = token
 
-    def request(self, method, path, *, params=None, json_body=None):
+    def request(
+        self, method: str, path: str, *, params: dict | None = None, json_body: dict | None = None
+    ) -> BusinessEnvelope:
         return self._inner.request(
             method, path, params=params, token=self._token, json_body=json_body
         )
 
-    def batch_subjects(self, subject_ids, *, exclude_collected):
+    def batch_subjects(
+        self, subject_ids: list[int], *, exclude_collected: bool
+    ) -> BusinessEnvelope:
         return self._inner.batch_subjects(
             subject_ids, token=self._token, exclude_collected=exclude_collected
         )
 
-    def save_collection(self, subject_id, *, collection_type, rate=None, ep_status=None):
+    def save_collection(
+        self,
+        subject_id: int,
+        *,
+        collection_type: int,
+        rate: int | None = None,
+        ep_status: int | None = None,
+    ) -> BusinessEnvelope:
         return self._inner.save_collection(
             subject_id,
             collection_type=collection_type,
@@ -188,14 +199,16 @@ class BoundBusinessGateway(BusinessApi):
             ep_status=ep_status,
         )
 
-    def search_subjects(self, query, *, size=15):
+    def search_subjects(self, query: str, *, size: int = 15) -> BusinessEnvelope:
         return self._inner.search_subjects(query, token=self._token, size=size)
 
-    def batch_evidence(self, subject_ids):
+    def batch_evidence(self, subject_ids: list[int]) -> BusinessEnvelope:
         return self._inner.batch_evidence(subject_ids, token=self._token)
 
-    def lexical_search(self, query):
+    def lexical_search(self, query: dict) -> BusinessEnvelope:
         return self._inner.lexical_search(query, token=self._token)
 
-    def resolve_evidence(self, entity_type, entity_ids):
+    def resolve_evidence(
+        self, entity_type: str, entity_ids: list[int]
+    ) -> BusinessEnvelope:
         return self._inner.resolve_evidence(entity_type, entity_ids, token=self._token)
