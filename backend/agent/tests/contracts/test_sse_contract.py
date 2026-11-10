@@ -15,6 +15,7 @@ import pytest
 
 from app.api.schemas.sse import Content, MessageType
 from app.api.sse import serialize_agent_event
+from app.chat.runs import ChatRunManager
 from app.chat.streaming import StreamConfig, stream_agent_events
 from app.chat.events import AgentEvent, AgentEventType
 from tests.contracts import _contract
@@ -247,9 +248,9 @@ def test_status_error_does_not_claim_success() -> None:
 class _FakeWorkflow:
     """驱动真实 ``stream_agent_events`` 的最小工作流替身。
 
-    ``stream_agent_events`` 本身是流的唯一收尾责任人（``finally`` 前唯一一处
-    ``yield END``），所以这里必须走真实生成器而不是自造循环，否则测试只是在
-    验证自己写的假生产者。
+    收尾帧的唯一生产者是 ``ChatRunManager._finish``（design.md），因此这里走
+    「真实生成器 → 真实 manager → 订阅者」的完整链路，而不是自造循环，否则
+    测试只是在验证自己写的假生产者。
     """
 
     def __init__(self, chunks: list[dict] | None = None, *, raise_after: int | None = None):
@@ -271,10 +272,18 @@ def _config(workflow) -> StreamConfig:
 
 
 async def _stream(config: StreamConfig) -> list[dict]:
-    """跑真实生成器，逐帧解析。"""
-    frames: list[dict] = []
-    async for event in stream_agent_events(config):
-        frames.append(_payload(serialize_agent_event(event)))
+    """跑真实的「生成器 → ChatRunManager → 订阅者」链路，逐帧解析。"""
+    manager = ChatRunManager(store=None)
+    run = await manager.start(
+        session_id="sse-contract",
+        user_id=1,
+        events=stream_agent_events(config),
+    )
+    frames = [
+        _payload(serialize_agent_event(event))
+        async for event in manager.subscribe(run.run_id)
+    ]
+    await manager.shutdown()
     return frames
 
 

@@ -27,12 +27,12 @@ lifecycle.finish()           # 唯一追加 END 的地方
 
 ## 验收
 
-- [ ] `runs.py` 里 `run.status =` 的写点数从 5 降到 1（生命周期对象内部）
-- [ ] `AgentEventType.END` 的生产者从 2 处降到 1 处
-- [ ] `app/chat/runs.py` 的公开接口不变：`ChatRunManager.start/stop/subscribe/active_for_session/...` 签名与语义一致
-- [ ] `tests/agent/test_chat_run_manager.py` 除新增用例外的断言不改仍全绿
-- [ ] `tests/api/test_run_api.py` 全绿（该文件模拟 chat 会话而非 SQL，无需改）
-- [ ] 变异验证：把 `finish()` 的「已存在 END 就不重复追加」去掉 → 必须有用例转红
+- [x] `runs.py` 里 `run.status =` 的写点数从 5 降到 1（生命周期对象内部）
+- [x] `AgentEventType.END` 的生产者从 2 处降到 1 处
+- [x] `app/chat/runs.py` 的公开接口不变：`ChatRunManager.start/stop/subscribe/active_for_session/...` 签名与语义一致
+- [x] `tests/agent/test_chat_run_manager.py` 除新增用例外的断言不改仍全绿
+- [x] `tests/api/test_run_api.py` 全绿（该文件模拟 chat 会话而非 SQL，无需改）
+- [x] 变异验证：把 `finish()` 的「已存在 END 就不重复追加」去掉 → 必须有用例转红
 
 ## 测什么（接缝）
 
@@ -50,3 +50,27 @@ lifecycle.finish()           # 唯一追加 END 的地方
 ## 风险
 
 `runs.py` 是热文件（评审时 7 次提交）。改动期间任何在 `_drive` 里新增分支的并行工作都会冲突。建议先读 `tests/agent/test_chat_run_manager.py`（518 行）确认现有断言边界，再动手。
+
+## 实施记录
+
+- `RunLifecycle` 落在 `app/chat/runs.py` 内，`ChatRun.lifecycle` 是它的入口。
+  合法转移 `RUNNING → DONE/FAILED/CANCELLED`，终态之后任何转移都不改状态。
+  `run.status =` 的写点从 5 降到 1（`RunLifecycle._transition`）。
+- `streaming.py` 不再产 `END`；`runs.py` 只保留「丢弃外来 END」的过滤，
+  唯一生产者是 `_finish`。`run.status` 与 `END` 归属同一处。
+- 新增 `tests/agent/test_run_lifecycle.py`（7 条：转移表、幂等、先到者定终态）。
+- 新增 `test_stop_then_drive_finish_keeps_single_end`：`stop()` 与 `_drive` 的 finally
+  都会调 `_finish`，此前没有用例覆盖「两次 finish 仍只有一个 END」。补上之后，
+  去掉去重守卫的变异转红（此前是绿的）。
+- SSE 契约测试的 `_stream` 改为走「生成器 → ChatRunManager → 订阅者」的真实链路：
+  收尾帧换了生产者，测试的接缝也要跟着换，否则测的是自己造的帧。
+
+### 与 design.md 的偏差（记录在案）
+
+`RunLifecycle.absorb(event)` 没有落地：事件聚合与封存分支仍在 `_drive` 里，
+但它们的判据已经只读 `run.status`，写点已收口。把聚合搬进生命周期对象属于
+「接口再收窄」的下一步，收益低于本次已经拿到的两条不变量，故留作后续。
+
+### 结果
+
+`pytest` 1078 passed；`ruff check .` 全绿。

@@ -164,6 +164,22 @@ async def test_stop_seals_event_stream() -> None:
 
 
 @pytest.mark.asyncio
+async def test_stop_then_drive_finish_keeps_single_end() -> None:
+    """stop 与 ``_drive`` 的 finally 都会调 ``_finish``：缓冲里仍必须恰好一个 END。"""
+    workflow = _GatedWorkflow(tool=True)
+    manager = ChatRunManager(store=None)
+    run = await manager.start(session_id="s1", user_id=1, events=_events(workflow))
+
+    await manager.stop(run.run_id)
+    workflow.release.set()
+    await asyncio.wait_for(run.task, timeout=1.0)
+
+    ends = [i for i, e in enumerate(run.events) if e.type is AgentEventType.END]
+    assert len(ends) == 1, f"END 出现了 {len(ends)} 次"
+    assert ends[0] == len(run.events) - 1, "END 必须在末尾"
+
+
+@pytest.mark.asyncio
 async def test_cancelled_run_skips_pending_action() -> None:
     """D7：被 stop 的 run 不落 pending_action。"""
     from app.chat.pending_events import emit_pending_action_clear

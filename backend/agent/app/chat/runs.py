@@ -52,6 +52,40 @@ class RunStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
+class RunLifecycle:
+    """``ChatRun.status`` 的唯一写者。
+
+    合法转移（design.md）：``RUNNING`` → ``DONE`` / ``FAILED`` / ``CANCELLED``。
+    终态之后的任何转移都不改状态：第二个调用者不该覆盖第一个结论。
+    """
+
+    __slots__ = ("_run",)
+
+    def __init__(self, run: "ChatRun") -> None:
+        self._run = run
+
+    @property
+    def status(self) -> "RunStatus":
+        return self._run.status
+
+    def _transition(self, target: "RunStatus") -> None:
+        if self._run.status is not RunStatus.RUNNING:
+            return
+        self._run.status = target
+
+    def complete(self) -> None:
+        """流自己走完 → DONE。"""
+        self._transition(RunStatus.DONE)
+
+    def fail(self) -> None:
+        """底层抛错或收到 error 帧 → FAILED。"""
+        self._transition(RunStatus.FAILED)
+
+    def cancel(self) -> None:
+        """用户停止 / 进程关闭 → CANCELLED。"""
+        self._transition(RunStatus.CANCELLED)
+
+
 @dataclass
 class ChatRun:
     run_id: str
@@ -64,6 +98,11 @@ class ChatRun:
     task: asyncio.Task | None = None
     persist_future: asyncio.Future | None = None
     open_tools: list[str] = field(default_factory=list)
+
+    @property
+    def lifecycle(self) -> RunLifecycle:
+        """状态写入口；``status`` 只允许经它改（见 design.md）。"""
+        return RunLifecycle(self)
 
 
 class ChatRunManager:
@@ -197,7 +236,7 @@ class ChatRunManager:
         run = self._runs.get(run_id)
         if run is None or run.status is not RunStatus.RUNNING:
             return False
-        run.status = RunStatus.CANCELLED
+        run.lifecycle.cancel()
         self._finish(run)
         await self._project(run)
         return True
@@ -318,13 +357,12 @@ class ChatRunManager:
             async for event in events:
                 if run.status is RunStatus.CANCELLED:
                     # 封存（D6）：stop 后不再对外可见，但答案仍聚合以便落库
-                    if event.type is AgentEventType.END:
-                        break
                     if event.type is AgentEventType.ANSWER and event.text:
                         aggregated.append(event.text)
                     continue
                 if event.type is AgentEventType.END:
-                    continue  # END 由 _finish 统一补，避免重复
+                    # 唯一生产者是 _finish；外来 END 一律丢弃，避免重复或提前收尾。
+                    continue
                 if event.type is AgentEventType.STATUS and event.state == "error":
                     failed = True
                     error_message = event.message
@@ -342,16 +380,16 @@ class ChatRunManager:
                         run.open_tools.remove(event.name)
                 self._broadcast(run, event)
                 self._trim_buffer(run, buffer_bytes)
-            if run.status is RunStatus.RUNNING:
-                run.status = RunStatus.FAILED if failed else RunStatus.DONE
+            if failed:
+                run.lifecycle.fail()
+            else:
+                run.lifecycle.complete()
         except asyncio.CancelledError:
-            if run.status is RunStatus.RUNNING:
-                run.status = RunStatus.CANCELLED
+            run.lifecycle.cancel()
             raise
         except Exception:
             logger.exception("chat run 驱动失败 run_id=%s", run.run_id)
-            if run.status is RunStatus.RUNNING:
-                run.status = RunStatus.FAILED
+            run.lifecycle.fail()
         finally:
             try:
                 answer = "".join(aggregated)
@@ -421,8 +459,7 @@ class ChatRunManager:
         R4：无论哪条路径，缓冲里恰好一个 END 且位于末尾。
         幂等：重复调用不会重复追加。
         """
-        if run.status is RunStatus.RUNNING:
-            run.status = RunStatus.DONE
+        run.lifecycle.complete()
         if run.status is RunStatus.CANCELLED:
             # CANCELLED 只来自「run 不会再继续」的两条路径：stop()（用户声明不要了）
             # 与 shutdown() 的 task.cancel()（进程关闭）。两者都已终止生成，

@@ -166,7 +166,7 @@ async def stream_agent_events(config: StreamConfig) -> AsyncIterator[AgentEvent]
                 yield AgentEvent(type=AgentEventType.ANSWER, text=text)
 
         success = not has_error
-        yield AgentEvent(type=AgentEventType.END)
+        # 终态 END 帧只由 ChatRunManager._finish 追加（design.md：单一生产者）。
     except asyncio.CancelledError:
         error_type = "CLIENT_DISCONNECTED"
         success = False

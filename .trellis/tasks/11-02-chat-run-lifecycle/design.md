@@ -73,3 +73,10 @@ ChatRunManager          RunLifecycle
   停下来先补齐 `_drive` 的出口清单，不要为了迁就结构改行为。
 - 非目标：不动 `pending_action_collector` / `turn_state` 的 contextvar 纪律、缓冲上限、TTL、
   `persist_future` 的等待语义、`ChatService` 与 `ChatRunManager` 的合并。
+
+## 实施记录（落地情况）
+
+- 第 1-2 步已落地：`RunLifecycle` 收 `status` 写点，`END` 归属 `_finish`。
+- 第 3-4 步部分落地：新增 `tests/agent/test_run_lifecycle.py` 与
+  `test_stop_then_drive_finish_keeps_single_end`；SSE 契约测试改走 manager 链路。
+- `absorb(event)` 未提取：聚合与封存仍在 `_drive`，判据已只读 `run.status`。

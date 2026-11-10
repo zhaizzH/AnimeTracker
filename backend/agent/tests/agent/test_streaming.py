@@ -36,7 +36,7 @@ async def test_fallback_answer_is_emitted() -> None:
         )
     ]
 
-    assert [event.type for event in events] == [AgentEventType.ANSWER, AgentEventType.END]
+    assert [event.type for event in events] == [AgentEventType.ANSWER]
     assert events[0].text == "fallback answer"
 
 
@@ -84,4 +84,4 @@ async def test_workflow_error_emits_answer_and_error_status() -> None:
         e for e in events if e.type is AgentEventType.STATUS and e.state == "error"
     ]
     assert len(error_status) == 1
-    assert events[-1].type is AgentEventType.END
+    assert AgentEventType.END not in [event.type for event in events]
