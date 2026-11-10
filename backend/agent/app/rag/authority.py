@@ -14,9 +14,12 @@ from app.rag.seasons import SEASON_QUARTERS
 
 EvidenceLookup = Callable[..., dict | list]
 
-def items_of(response: Any) -> list[Any]:
-    """薄委托：信封形状的解析统一在 app/adapters/business_envelope.py。"""
-    return envelope_items(response) or []
+def items_of(response: Any) -> list[Any] | None:
+    """薄委托：信封形状的解析统一在 app/adapters/business_envelope.py。
+
+    ``None`` 表示形状无法识别，调用方必须 fail-closed；``[]`` 才是合法的空结果。
+    """
+    return envelope_items(response)
 
 def index_version(response: Any) -> str | None:
     """从词法响应中提取业务侧发布指针（校验规则见 envelope.index_version）。"""

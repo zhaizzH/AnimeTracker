@@ -15,6 +15,7 @@ import pytest
 from app.agent.ports import BusinessEnvelope, BusinessOutcome
 from app.adapters.business_envelope import (
     classify,
+    result_payload,
     error_message,
     index_version,
     is_error,
@@ -157,3 +158,28 @@ class TestClassify:
     def test_items_of_failed_envelope_is_none(self):
         rejected = BusinessEnvelope(outcome=BusinessOutcome.REJECTED, code=409)
         assert items(rejected) is None
+
+
+class TestResultPayload:
+    """``result_payload`` 把信封还原成消费方认识的 dict，并带出可否重试的判据。"""
+
+    def test_success_returns_payload(self):
+        assert result_payload(classify({"items": [1]})) == {"items": [1]}
+
+    def test_rejected_carries_code(self):
+        payload = result_payload(classify({"error": True, "code": 409, "message": "无变化"}))
+        assert payload == {"error": True, "code": 409, "message": "无变化"}
+        assert "indeterminate" not in payload and "retryable" not in payload
+
+    def test_unavailable_is_marked_retryable(self):
+        payload = result_payload(classify({"error": True, "message": "连接失败"}))
+        assert payload["retryable"] is True
+        assert "indeterminate" not in payload
+
+    def test_timeout_is_marked_indeterminate_not_retryable(self):
+        payload = result_payload(classify({"error": True, "message": "超时"}, timed_out=True))
+        assert payload["indeterminate"] is True
+        assert "retryable" not in payload
+
+    def test_raw_dict_passes_through(self):
+        assert result_payload({"items": [1]}) == {"items": [1]}

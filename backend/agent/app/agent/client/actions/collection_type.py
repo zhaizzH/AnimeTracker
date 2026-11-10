@@ -109,8 +109,12 @@ class SetCollectionTypePreviewable(PreviewableAction[SetCollectionTypePendingAct
     def classify_result(self, *, result, pending: SetCollectionTypePendingAction, user: UserInfo):
         if isinstance(result, dict) and result.get("error"):
             code = result.get("code")
+            if result.get("indeterminate"):
+                # 超时的写可能已生效：保留动作供用户查看，但不宣称可重试。
+                return Keep(), {"error": True, "indeterminate": True,
+                                "message": "写入结果未知，请稍后查看收藏状态"}
             if code is None:
-                # 基础设施错误：写入结果不确定，保留待确认动作供重试，不宣称成功
+                # 基础设施错误（可重试）：保留待确认动作，不宣称成功
                 return Keep(), {"error": True, "retryable": True,
                                 "message": result.get("message", "写入失败，请稍后再试")}
             if code == 409:

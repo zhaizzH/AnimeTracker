@@ -18,9 +18,9 @@ from app.adapters.business_envelope import is_error
 from app.agent.ports import BusinessApi
 
 
-def _batch_items(response: Any) -> list[Any]:
-    """行提取统一委托 `business_envelope.items`；形状无法识别时按「无行」处理。"""
-    return envelope_items(response) or []
+def _batch_items(response: Any) -> list[Any] | None:
+    """行提取统一委托 `business_envelope.items`；``None`` = 形状无法识别。"""
+    return envelope_items(response)
 
 
 def _is_safe_batch_item(item: Any) -> bool:
@@ -57,8 +57,11 @@ def filter_authoritative(
             "code": envelope.code,
             "message": envelope.message or "校验番剧失败",
         }
+    rows = _batch_items(response)
+    if rows is None:
+        return None, {"error": True, "message": "校验番剧失败，请稍后再试"}
     details: dict[int, dict] = {}
-    for item in _batch_items(response):
+    for item in rows:
         subject_id = _safe_subject_id(item.get("id")) if isinstance(item, dict) else None
         if subject_id is not None and subject_id not in details:
             details[subject_id] = item

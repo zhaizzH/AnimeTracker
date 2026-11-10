@@ -388,3 +388,34 @@ def test_execute_unwraps_envelope_into_error_dict() -> None:
     assert result == {"error": True, "code": 409, "message": "收藏无变化"}
     decision, payload = action.classify_result(result=result, pending=pending, user=_USER)
     assert payload["state"] == "ALREADY_COLLECTED"
+
+
+def test_indeterminate_write_does_not_claim_retryable() -> None:
+    """超时的写结果未知：保留动作供查看，但不得宣称可重试。"""
+    from app.agent.client.actions.collection_type import SetCollectionTypePreviewable
+    from app.chat.pending_action import SetCollectionTypePendingAction
+
+    class _TimeoutBusiness(HttpBusinessGateway):
+        def __init__(self) -> None:
+            super().__init__("http://test")
+
+        def request(self, method, path, *, token=None, params=None, json_body=None):
+            return classify({"error": True, "message": "后端服务超时"}, timed_out=True)
+
+    from app.agent.client.actions.previewable import Keep
+
+    action = SetCollectionTypePreviewable(_TimeoutBusiness())
+    pending = SetCollectionTypePendingAction(
+        type="SET_COLLECTION_TYPE",
+        user_id=2,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        subject_id=84,
+        subject_name="测试动画",
+        target_type=3,
+    )
+    result = action.do_execute(pending=pending, user=_USER)
+    decision, payload = action.classify_result(result=result, pending=pending, user=_USER)
+
+    assert isinstance(decision, Keep)
+    assert payload["indeterminate"] is True
+    assert "retryable" not in payload

@@ -122,7 +122,7 @@ class PublicCatalogPort(Protocol):
         *,
         params: dict | None = None,
         json_body: dict | None = None,
-    ) -> dict | list | None: ...
+    ) -> BusinessEnvelope: ...
 
 
 @runtime_checkable

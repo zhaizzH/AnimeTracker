@@ -120,7 +120,9 @@ HTTP 层用 `respx` 已经可用（`pyproject.toml` 里有），无需新依赖�
 
 ## 实施结论
 
-`{"error": True}` 只剩三处：`business_envelope.py`（构造点）、`business_http.py`
-（`classify` 的输入）与 `collection_state.py`（用户上下文缺失，非 Business 响应）。
+`{"error": True}` 的**网关层**来源只剩 `business_envelope.py`（构造点）与
+`business_http.py`（`classify` 的输入）。`grep` 全仓仍有约 29 处字面量，但它们都是
+领域层自己的错误 dict（`write_guard.py`、`subject_resolution.py` 等），与 Business 响应无关；
+原验收措辞「只剩 collection_state 一处」不准确，以本段为准。
 
 契约测试白名单已从 `file:line` 改为 `(file, method, 源码路径模板)`，行号漂移不再致红。

@@ -84,8 +84,18 @@ class WishlistPreviewable(PreviewableAction[WishlistPendingAction]):
                 self._business.for_user(user.token).request("POST", f"/api/client/collections/{sid}/wishlist")
             )
             if isinstance(result, dict) and result.get("error"):
+                if result.get("indeterminate"):
+                    # 超时的写可能已在业务侧生效：不重试，读一次目标状态对账。
+                    state = check_collection_state(sid, user, self._business)
+                    if state.get("collected"):
+                        succeeded.append({"subjectId": sid, "subjectName": name})
+                        continue
+                    infra_error = True
+                    failed.append({"subjectId": sid, "subjectName": name,
+                                   "reason": "写入结果未知，请稍后查看收藏状态"})
+                    continue
                 if result.get("code") is None:
-                    infra_error = True  # 基础设施错误：写入结果不确定，保留待确认动作供重试
+                    infra_error = True  # 基础设施错误：保留待确认动作供重试
                 failed.append({"subjectId": sid, "subjectName": name,
                                "reason": result.get("message", "加入失败")})
             elif isinstance(result, dict) and result.get("state") == "ALREADY_COLLECTED":

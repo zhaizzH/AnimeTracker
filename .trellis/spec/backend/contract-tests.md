@@ -51,7 +51,8 @@ CI 步骤位于 `.github/workflows/ci.yml` 的 `backend-python` job，名为 `co
 ### 请求字段
 
 - 只对**静态可判定**的载荷做字段断言：直接传入的 dict 字面量、先绑定到局部变量再传入的 dict 字面量、以及对该局部变量的字符串下标追加。
-- 运行时构造的载荷（当前仅 `lexical_search` 转发调用方构造的 query dict）进显式豁免表，每条带 file、line、reason，且断言「豁免项仍对应活跃调用点」。
+- 运行时构造的载荷（当前仅 `lexical_search` 转发调用方构造的 query dict）进显式豁免表，每条带 **file、method、源码路径模板、reason**，且断言「豁免项仍对应活跃调用点」。
+- 白名单与豁免的键是 `(file, method, 源码路径模板)`，**不含行号**：行号每次改适配器都会整体漂移（2026-11 因同一原因红过三次）。模板来自 AST 的 f-string 归一化（`{param}`），与变量名无关。
 
 ### PendingAction 字段大小写（易误解，单列）
 

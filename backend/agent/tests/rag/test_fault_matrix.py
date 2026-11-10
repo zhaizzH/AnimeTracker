@@ -329,3 +329,31 @@ class TestUseCaseEvidenceIntegration:
         assert result["available"] is False
         assert result["items"] == []
         assert result["reason"] == "evidence_unavailable"
+
+
+class TestMalformedAuthorityShape:
+    """形状无法识别不是「没有候选」：必须 fail-closed（error-handling.md）。"""
+
+    def test_unrecognized_authority_shape_fails_closed(self):
+        service = build_retrieval(
+            index=_MockIndex(lambda expression, limit=50: [{"subject_id": 1}]),
+            embeddings=_MockEmbeddings(),
+            authority_lookup=lambda ids, exclude_collected=False: {"message": "ok"},
+            business_search=lambda query: [],
+        )
+        result = service.retrieve(RetrievalQuery(keywords=["test"]))
+
+        assert result.available is False
+        assert result.reason == "business_unavailable"
+
+    def test_unrecognized_business_search_shape_fails_closed(self):
+        service = build_retrieval(
+            index=_MockIndex(),  # Redis 不可用 → 走 business fallback
+            embeddings=_MockEmbeddings(),
+            authority_lookup=_mock_authority,
+            business_search=lambda query: {"message": "ok"},
+        )
+        result = service.retrieve(RetrievalQuery(keywords=["test"]))
+
+        assert result.available is False
+        assert result.reason == "business_unavailable"

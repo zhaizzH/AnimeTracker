@@ -102,6 +102,11 @@ def result_payload(response: Any) -> Any:
     error: dict[str, Any] = {"error": True, "message": response.message}
     if response.code is not None:
         error["code"] = response.code
+    if response.retryable:
+        error["retryable"] = True
+    if response.indeterminate:
+        # 超时的写可能已经生效：消费方必须对账，不能直接重试。
+        error["indeterminate"] = True
     return error
 
 

@@ -268,8 +268,12 @@ class RagRetrievalService:
             return RetrievalResult(available=False, items=[], reason="business_unavailable")
         if is_error(response):
             return RetrievalResult(available=False, items=[], reason="business_unavailable")
+        rows = items_of(response)
+        if rows is None:
+            # 形状无法识别不是「没有候选」：不能把故障伪装成空结果。
+            return RetrievalResult(available=False, items=[], reason="business_unavailable")
         details_by_id: dict[int, Mapping[str, Any]] = {}
-        for item in items_of(response):
+        for item in rows:
             if not isinstance(item, Mapping) or item.get("id") is None or isinstance(item.get("id"), bool):
                 continue
             try:
@@ -326,9 +330,12 @@ class RagRetrievalService:
             return RetrievalResult(available=False, items=[], reason="business_unavailable")
         if is_error(response):
             return RetrievalResult(available=False, items=[], reason="business_unavailable")
+        rows = items_of(response)
+        if rows is None:
+            return RetrievalResult(available=False, items=[], reason="business_unavailable")
         allowed = set(allowed_subject_ids) if allowed_subject_ids is not None else None
         candidates: list[RetrievalCandidate] = []
-        for item in items_of(response):
+        for item in rows:
             if not isinstance(item, Mapping) or item.get("id") is None:
                 continue
             raw_id = item.get("id")

@@ -489,3 +489,19 @@ def test_filter_authoritative_understands_envelopes() -> None:
 
     assert valid is None
     assert error == {"error": True, "code": 503, "message": "维护中"}
+
+
+def test_filter_authoritative_fails_closed_on_unrecognized_shape() -> None:
+    """``{"message": "ok"}`` 这类畸形响应不能当成「没有候选」放行。"""
+
+    class _MalformedGateway(HttpBusinessGateway):
+        def __init__(self) -> None:
+            super().__init__("http://test")
+
+        def request(self, method, path, *, token=None, params=None, json_body=None):
+            return {"message": "ok"}
+
+    valid, error = filter_authoritative([1, 2], _MalformedGateway().for_user("token"))
+
+    assert valid is None
+    assert error is not None and error["error"] is True

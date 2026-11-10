@@ -82,7 +82,9 @@ class HttpBusinessGateway(BusinessGateway):
         # 不要把信封泄漏给领域层调用方。
         return classify(_unwrap(body))
 
-    def batch_subjects(self, subject_ids: list[int], *, token: str | None, exclude_collected: bool) -> dict | list | None:
+    def batch_subjects(
+        self, subject_ids: list[int], *, token: str | None, exclude_collected: bool
+    ) -> BusinessEnvelope:
         return self.request(
             "POST",
             "/api/client/subjects/batch",
@@ -98,7 +100,7 @@ class HttpBusinessGateway(BusinessGateway):
         token: str | None,
         rate: int | None = None,
         ep_status: int | None = None,
-    ) -> dict | list | None:
+    ) -> BusinessEnvelope:
         """写入/更新收藏类型。Business DTO 字段为 type(1-5)、rate(0-10)、epStatus(>=0)。
 
         成功返回 Result<Void>（适配器归一化为 None）；已收藏且无变化返回 409，
@@ -111,7 +113,7 @@ class HttpBusinessGateway(BusinessGateway):
             json_body={"type": collection_type, "rate": rate, "epStatus": ep_status},
         )
 
-    def search_subjects(self, query: str, *, token: str | None, size: int = 15) -> dict | list | None:
+    def search_subjects(self, query: str, *, token: str | None, size: int = 15) -> BusinessEnvelope:
         return self.request(
             "GET",
             "/api/client/subjects/search",
@@ -119,7 +121,7 @@ class HttpBusinessGateway(BusinessGateway):
             token=token,
         )
 
-    def batch_evidence(self, subject_ids: list[int], *, token: str | None) -> dict | list | None:
+    def batch_evidence(self, subject_ids: list[int], *, token: str | None) -> BusinessEnvelope:
         return self.request(
             "POST",
             "/api/client/evidence/batch",
@@ -127,7 +129,7 @@ class HttpBusinessGateway(BusinessGateway):
             json_body={"subjectIds": subject_ids},
         )
 
-    def lexical_search(self, query: dict, *, token: str | None) -> dict | list | None:
+    def lexical_search(self, query: dict, *, token: str | None) -> BusinessEnvelope:
         """调用带版本的 MySQL FULLTEXT 检索契约。
 
         业务侧返回 ``{"indexVersion": "...", "candidates": [...]}``；
@@ -146,7 +148,7 @@ class HttpBusinessGateway(BusinessGateway):
         entity_ids: list[int],
         *,
         token: str | None,
-    ) -> dict | list | None:
+    ) -> BusinessEnvelope:
         """通过 Business 的受限实体关系查询解析安全 Subject 候选。"""
         return self.request(
             "POST",
