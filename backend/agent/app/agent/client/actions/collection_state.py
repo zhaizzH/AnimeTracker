@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.adapters.business_envelope import classify, is_error, payload, result_payload
 from app.agent.ports import BusinessGateway
 from app.chat.user import UserInfo
 
@@ -20,10 +21,11 @@ def check_collection_state(subject_id: int, user: UserInfo, business: BusinessGa
     - 适配器对空成功信封返回 None：只有真实收藏对象才算已收藏。
     返回 ``{"collected": bool, "type": int | None}``，或 ``{"error": True, "data": <错误响应>}``。
     """
-    data = business.for_user(user.token).request("GET", f"/api/client/collections/{subject_id}")
-    if isinstance(data, dict) and data.get("error"):
-        if data.get("code") == 404:
+    response = business.for_user(user.token).request("GET", f"/api/client/collections/{subject_id}")
+    if is_error(response):
+        if classify(response).code == 404:
             return {"collected": False, "type": None}
-        return {"error": True, "data": data}
+        return {"error": True, "data": result_payload(response)}
+    data = payload(response)
     collected = isinstance(data, dict)
     return {"collected": collected, "type": data.get("type") if collected else None}

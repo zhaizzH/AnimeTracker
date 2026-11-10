@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import pytest
 
+from app.agent.ports import BusinessEnvelope, BusinessOutcome
 from app.adapters.business_envelope import (
+    classify,
     error_message,
     index_version,
     is_error,
@@ -89,3 +91,69 @@ class TestIndexVersion:
     def test_non_mapping_returns_none(self):
         assert index_version(["v1"]) is None
 
+
+
+class TestClassify:
+    """``classify`` 是「一次 Business 响应 → 信封」的唯一构造点。"""
+
+    def test_success_payload_is_ok_with_data(self):
+        envelope = classify({"items": [1]})
+        assert envelope.outcome is BusinessOutcome.OK
+        assert envelope.data == {"items": [1]}
+        assert envelope.code is None
+
+    def test_bare_list_success(self):
+        assert classify([{"subjectId": 1}]).outcome is BusinessOutcome.OK
+
+    def test_timeout_is_unknown(self):
+        """超时的写可能已经生效：不许重试，先读状态对账。"""
+        envelope = classify({"error": True, "message": "后端服务超时"}, timed_out=True)
+        assert envelope.outcome is BusinessOutcome.UNKNOWN
+        assert envelope.indeterminate is True
+        assert envelope.retryable is False
+
+    @pytest.mark.parametrize("code", [500, 503])
+    def test_server_error_is_unavailable(self, code):
+        envelope = classify({"error": True, "code": code, "message": "后端返回错误"})
+        assert envelope.outcome is BusinessOutcome.UNAVAILABLE
+        assert envelope.code == code
+        assert envelope.retryable is True
+
+    def test_rate_limit_is_unavailable(self):
+        """429 是 4xx，但要做的是「等一会儿」，不是「改请求」。"""
+        envelope = classify({"error": True, "code": 429, "message": "限流"})
+        assert envelope.outcome is BusinessOutcome.UNAVAILABLE
+        assert envelope.retryable is True
+
+    @pytest.mark.parametrize("code", [400, 401, 403, 404, 409])
+    def test_client_error_is_rejected(self, code):
+        envelope = classify({"error": True, "code": code, "message": "拒绝"})
+        assert envelope.outcome is BusinessOutcome.REJECTED
+        assert envelope.code == code
+        assert envelope.retryable is False
+
+    def test_error_without_code_is_unavailable(self):
+        """连接失败没有 HTTP 码；归入可重试而不是「请求有错」。"""
+        envelope = classify({"error": True, "message": "后端服务不可用: connect"})
+        assert envelope.outcome is BusinessOutcome.UNAVAILABLE
+        assert envelope.code is None
+
+    def test_message_survives(self):
+        envelope = classify({"error": True, "code": 401, "message": "登录已过期，请重新登录"})
+        assert envelope.message == "登录已过期，请重新登录"
+
+    def test_envelope_passes_through(self):
+        original = BusinessEnvelope(outcome=BusinessOutcome.REJECTED, code=409)
+        assert classify(original) is original
+
+    def test_is_error_and_message_accept_envelopes(self):
+        rejected = BusinessEnvelope(outcome=BusinessOutcome.REJECTED, code=409, message="NOOP")
+        assert is_error(rejected) is True
+        assert error_message(rejected) == "NOOP"
+        ok = BusinessEnvelope(outcome=BusinessOutcome.OK, data=[1])
+        assert is_error(ok) is False
+        assert items(ok) == [1]
+
+    def test_items_of_failed_envelope_is_none(self):
+        rejected = BusinessEnvelope(outcome=BusinessOutcome.REJECTED, code=409)
+        assert items(rejected) is None

@@ -5,6 +5,7 @@ from typing import Any, Callable, Mapping
 
 from app.adapters.business_envelope import items as envelope_items
 from app.adapters.business_envelope import index_version as envelope_index_version
+from app.adapters.business_envelope import result_payload
 from app.shared.observability import log_event
 from app.rag.air_status import infer_air_status
 from app.rag.entity_resolution import is_error
@@ -29,7 +30,7 @@ def enrich_evidence(
     from dataclasses import replace
 
     try:
-        response = evidence_lookup([c.subject_id for c in candidates])
+        response = result_payload(evidence_lookup([c.subject_id for c in candidates]))
     except Exception:
         log_event("rag.evidence.enriched", success=False, errorType="exception")
         return [], False

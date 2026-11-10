@@ -21,6 +21,7 @@ from app.agent.client.actions.collection_state import check_collection_state, re
 from app.agent.client.actions.previewable import Clear, Keep, PreviewableAction
 from app.agent.client.actions.subject_resolution import finalize_resolution, resolve_candidates
 from app.agent.middleware import tool_call_status
+from app.adapters.business_envelope import result_payload
 from app.agent.ports import BusinessGateway
 from app.chat.pending_action import SetCollectionTypePendingAction
 from app.chat.pending_events import emit_pending_action_clear, emit_pending_action_set
@@ -99,8 +100,10 @@ class SetCollectionTypePreviewable(PreviewableAction[SetCollectionTypePendingAct
         self._business = business
 
     def do_execute(self, *, pending: SetCollectionTypePendingAction, user: UserInfo):
-        return self._business.for_user(user.token).save_collection(
-            pending.subject_id, collection_type=pending.target_type
+        return result_payload(
+            self._business.for_user(user.token).save_collection(
+                pending.subject_id, collection_type=pending.target_type
+            )
         )
 
     def classify_result(self, *, result, pending: SetCollectionTypePendingAction, user: UserInfo):

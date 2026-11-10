@@ -26,7 +26,9 @@ from typing import Annotated, Any
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
+from app.adapters.business_envelope import is_error
 from app.adapters.business_envelope import items as envelope_items
+from app.adapters.business_envelope import result_payload
 from app.agent.client.actions.title_normalizer import normalize_title  # noqa: F401 — re-export 兼容
 from app.agent.client.actions.candidate_matcher import (  # noqa: F401 — re-export 兼容
     dedup_ids,
@@ -93,12 +95,13 @@ def _business_lookup(title: str, api: BusinessApi) -> dict:
         response = api.search_subjects(title, size=_SEARCH_SIZE)
     except Exception:  # noqa: BLE001 - 基础设施错误不得伪装成无结果，也不回退 RAG
         return {"error": {"error": True, "message": "搜索番剧失败，请稍后再试"}}
-    if isinstance(response, dict) and response.get("error"):
+    if is_error(response):
+        error = result_payload(response)
         return {
             "error": {
                 "error": True,
-                "code": response.get("code"),
-                "message": response.get("message", "搜索番剧失败"),
+                "code": error.get("code"),
+                "message": error.get("message", "搜索番剧失败"),
             }
         }
     rows = _search_rows(response)

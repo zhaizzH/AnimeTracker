@@ -12,16 +12,15 @@ from app.agent.client.actions.candidate_matcher import (  # noqa: SLF001 — 跨
     _safe_subject_id,
     dedup_ids,
 )
+from app.adapters.business_envelope import classify
+from app.adapters.business_envelope import items as envelope_items
+from app.adapters.business_envelope import is_error
 from app.agent.ports import BusinessApi
 
 
 def _batch_items(response: Any) -> list[Any]:
-    if isinstance(response, dict):
-        items = response.get("items")
-        return items if isinstance(items, list) else []
-    if isinstance(response, list):
-        return response
-    return []
+    """行提取统一委托 `business_envelope.items`；形状无法识别时按「无行」处理。"""
+    return envelope_items(response) or []
 
 
 def _is_safe_batch_item(item: Any) -> bool:
@@ -51,11 +50,12 @@ def filter_authoritative(
         response = api.batch_subjects(ids, exclude_collected=False)
     except Exception:  # noqa: BLE001 - 网络/适配器异常按基础设施错误处理
         return None, {"error": True, "message": "校验番剧失败，请稍后再试"}
-    if isinstance(response, dict) and response.get("error"):
+    if is_error(response):
+        envelope = classify(response)
         return None, {
             "error": True,
-            "code": response.get("code"),
-            "message": response.get("message", "校验番剧失败"),
+            "code": envelope.code,
+            "message": envelope.message or "校验番剧失败",
         }
     details: dict[int, dict] = {}
     for item in _batch_items(response):

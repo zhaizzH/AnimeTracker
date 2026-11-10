@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+from app.adapters.business_envelope import classify
 from app.adapters.business_http import HttpBusinessGateway
 from app.agent.client.actions.collection_type import (
     build_collection_type_preview,
@@ -354,3 +355,36 @@ def test_set_tool_exposes_collection_type_arg() -> None:
     set_tool = build_collection_type_tools(FakeBusiness(), FakeRetrieval())[0]
     assert "collection_type" in set_tool.args
     assert "title" in set_tool.args
+
+
+def test_execute_unwraps_envelope_into_error_dict() -> None:
+    """真网关返回信封；动作层必须解成 ``{"error": True, ...}`` 再判 409。
+
+    替身返回 raw dict 时这条路径看不出问题——只有走真网关产出的 ``BusinessEnvelope``
+    才会暴露「``isinstance(result, dict)`` 恒假」这类断裂。
+    """
+
+    class _EnvelopeGateway(HttpBusinessGateway):
+        def __init__(self) -> None:
+            super().__init__("http://test")
+
+        def request(self, method, path, *, token=None, params=None, json_body=None):
+            return classify({"error": True, "code": 409, "message": "收藏无变化"})
+
+    from app.agent.client.actions.collection_type import SetCollectionTypePreviewable
+    from app.chat.pending_action import SetCollectionTypePendingAction
+
+    action = SetCollectionTypePreviewable(_EnvelopeGateway())
+    pending = SetCollectionTypePendingAction(
+        type="SET_COLLECTION_TYPE",
+        user_id=2,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        subject_id=84,
+        subject_name="测试动画",
+        target_type=3,
+    )
+    result = action.do_execute(pending=pending, user=_USER)
+
+    assert result == {"error": True, "code": 409, "message": "收藏无变化"}
+    decision, payload = action.classify_result(result=result, pending=pending, user=_USER)
+    assert payload["state"] == "ALREADY_COLLECTED"

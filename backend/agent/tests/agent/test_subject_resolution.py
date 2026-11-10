@@ -471,3 +471,21 @@ def test_resolution_action_roundtrips_through_discriminated_union() -> None:
     assert parsed.query == "物语"
     assert [c.subject_id for c in parsed.candidates] == [1, 2]
     assert parsed.candidates[0].match_source == "BUSINESS"
+
+
+def test_filter_authoritative_understands_envelopes() -> None:
+    """真网关产出的信封也必须被识别为基础设施错误，不能降级成「无候选」。"""
+
+    class _EnvelopeGateway(HttpBusinessGateway):
+        def __init__(self) -> None:
+            super().__init__("http://test")
+
+        def request(self, method, path, *, token=None, params=None, json_body=None):
+            from app.adapters.business_envelope import classify
+
+            return classify({"error": True, "code": 503, "message": "维护中"})
+
+    valid, error = filter_authoritative([1, 2], _EnvelopeGateway().for_user("token"))
+
+    assert valid is None
+    assert error == {"error": True, "code": 503, "message": "维护中"}

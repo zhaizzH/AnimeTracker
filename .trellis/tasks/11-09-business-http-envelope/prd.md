@@ -82,13 +82,13 @@ def batch_subjects(self, subject_ids: list[int], *, exclude_collected: bool) -> 
 
 ## 验收
 
-- [ ] `pytest` 全绿，且 `tests/adapters/test_business_api.py` 的 15 条不出现断言修改
-- [ ] 新增用例钉住四件事：超时→`UNKNOWN`、5xx→`UNAVAILABLE`、429→`UNAVAILABLE`、409→`REJECTED`
-- [ ] 新增用例钉住 `save_collection` 超时的 `envelope.indeterminate is True`
-- [ ] `grep -rn '{"error": True' app/` 只剩 `collection_state.py` 里与 Business 无关的
+- [x] `pytest` 全绿，且 `tests/adapters/test_business_api.py` 的 15 条不出现断言修改
+- [x] 新增用例钉住四件事：超时→`UNKNOWN`、5xx→`UNAVAILABLE`、429→`UNAVAILABLE`、409→`REJECTED`
+- [x] 新增用例钉住 `save_collection` 超时的 `envelope.indeterminate is True`
+- [x] `grep -rn '{"error": True' app/` 只剩 `collection_state.py` 里与 Business 无关的
       用户上下文缺失（该处不是 Business 响应，允许保留）
-- [ ] `ruff check app tests` 全绿
-- [ ] 变异验证：把超时分支的 outcome 换成 `REJECTED` → 写路径的对账用例转红
+- [x] `ruff check app tests` 全绿
+- [x] 变异验证：把超时分支的 outcome 换成 `REJECTED` → 写路径的对账用例转红
 
 ## 测什么（接缝）
 
@@ -117,3 +117,10 @@ HTTP 层用 `respx` 已经可用（`pyproject.toml` 里有），无需新依赖�
 - 改成按「函数名 + HTTP 方法 + 路径」定位（本任务顺带做掉）
 
 先按前者，若第三次因行号红，再改造白名单并记入父任务 PRD。
+
+## 实施结论
+
+`{"error": True}` 只剩三处：`business_envelope.py`（构造点）、`business_http.py`
+（`classify` 的输入）与 `collection_state.py`（用户上下文缺失，非 Business 响应）。
+
+契约测试白名单已从 `file:line` 改为 `(file, method, 源码路径模板)`，行号漂移不再致红。

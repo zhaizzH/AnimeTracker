@@ -5,6 +5,7 @@ from base64 import b64decode, b64encode
 import json
 from typing import Any, Mapping, Sequence
 
+from app.adapters.business_envelope import is_error, payload
 from app.agent.ports import BusinessGateway
 from app.rag.user_profile import CollectionItem, UserPreference, build_preference, collection_version
 from app.rag.user_profile import _float32_vector
@@ -40,9 +41,9 @@ class RedisUserPreferenceProvider:
             )
         except Exception:
             return None, False
-        if isinstance(response, Mapping) and response.get("error"):
+        if is_error(response):
             return None, False
-        items = _collection_items(response)
+        items = _collection_items(payload(response))
         if not items:
             return None, True
         try:

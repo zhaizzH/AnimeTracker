@@ -7,6 +7,7 @@ from collections.abc import Callable
 from urllib.parse import urlencode
 
 from app.agent.dependencies import AgentDependencies
+from app.adapters.business_envelope import result_payload
 from app.agent.state import AgentState
 from app.chat.event_sink import emit_ui_action
 
@@ -90,7 +91,9 @@ def build_navigation_emitter(dependencies: AgentDependencies):
         if action == "open_subject":
             subject_id = params.get("subject_id")
             # 权威回查：只校验 int > 0 挡不住模型编造的 ID；失败则静默跳过，不白屏跳 404
-            detail = dependencies.business.request("GET", f"/api/client/subjects/{subject_id}")
+            detail = result_payload(
+                dependencies.business.request("GET", f"/api/client/subjects/{subject_id}")
+            )
             if not isinstance(detail, dict) or detail.get("error"):
                 return {"navigation_intent": None}
             # 优先中文名：浮层提示是中文界面文案，openapi 里 name 是日文/英文名

@@ -63,10 +63,20 @@ class CallSite:
         return f"{self.method} {self.path} @ {self.location}"
 
 
-_EXEMPTIONS: dict[tuple[str, int], str] = {
-    # key = (相对仓库根的 posix 路径, 行号)；value = 豁免理由。
+#: 白名单/豁免的稳定键：``(文件, 方法, 源码里的路径模板)``。
+#: 早期版本用 ``file:line``，改一次适配器就整体漂移（本任务已因此红过三次）。
+#: 模板来自 ``_literal_or_template``：f-string 统一变成 ``{param}``，与变量名无关。
+SiteKey = tuple[str, str, str]
+
+
+def _site_key(site: CallSite) -> SiteKey:
+    """与行号无关的键；同一文件内同方法的同一路径模板共用一个条目。"""
+    return (site.file, site.method, site.path)
+
+
+_EXEMPTIONS: dict[SiteKey, str] = {
     # 运行时构造 payload 的调用点：只做路径校验，字段无法静态判定。
-    ("backend/agent/app/adapters/business_http.py", 125): (
+    ("backend/agent/app/adapters/business_http.py", "POST", "/api/client/subjects/lexical-search"): (
         "lexical_search 把调用方组装的 query 字典原样透传（json_body=query），"
         "字段集随检索过滤器变化，静态不可判定。其请求 schema 另由 "
         "test_lexical_search_payload_shape 从 RAG 层构造侧覆盖。"
@@ -385,16 +395,18 @@ def test_matcher_reports_missing_operation() -> None:
 
 # 允许通配匹配的调用点白名单：这些位置的 URL 里确实有运行时 ID，
 # 通配绑定是语义正确的。不在表内的调用点若只能通配匹配，则视为路径拼写错误。
-_WILDCARD_ALLOWED: set[tuple[str, int]] = {
-    ("backend/agent/app/adapters/business_http.py", 96),    # /collections/{id}/save
-    ("backend/agent/app/agent/client/actions/collection_progress.py", 35),  # /progress-preview/{id}/execute
-    ("backend/agent/app/agent/client/actions/collection_state.py", 23),     # /collections/{id}
-    ("backend/agent/app/agent/client/actions/wishlist.py", 82),             # /collections/{id}/wishlist
-    ("backend/agent/app/agent/client/collections.py", 53),                  # /collections/{id}
-    ("backend/agent/app/agent/tools/subject_catalog.py", 11),               # /subjects/{id}
-    ("backend/agent/app/agent/tools/subject_catalog.py", 20),               # /subjects/{id}/episodes
-    ("backend/agent/app/agent/tools/subject_catalog.py", 50),               # /tags/{tag}/subjects
-    ("backend/agent/app/agent/navigation_emitter.py", 93),                # /subjects/{id}（open_subject 权威回查）
+_WILDCARD_ALLOWED: set[SiteKey] = {
+    ("backend/agent/app/adapters/business_http.py", "POST", "/api/client/collections/{param}/save"),
+    ("backend/agent/app/agent/client/actions/collection_progress.py", "POST",
+     "/api/client/collections/progress-preview/{param}/execute"),
+    ("backend/agent/app/agent/client/actions/collection_state.py", "GET", "/api/client/collections/{param}"),
+    ("backend/agent/app/agent/client/actions/wishlist.py", "POST", "/api/client/collections/{param}/wishlist"),
+    ("backend/agent/app/agent/client/collections.py", "GET", "/api/client/collections/{param}"),
+    ("backend/agent/app/agent/tools/subject_catalog.py", "GET", "/api/client/subjects/{param}"),
+    ("backend/agent/app/agent/tools/subject_catalog.py", "GET", "/api/client/subjects/{param}/episodes"),
+    ("backend/agent/app/agent/tools/subject_catalog.py", "GET", "/api/client/tags/{param}/subjects"),
+    # open_subject 权威回查
+    ("backend/agent/app/agent/navigation_emitter.py", "GET", "/api/client/subjects/{param}"),
 }
 
 
@@ -411,7 +423,7 @@ def test_wildcard_matches_are_intentional() -> None:
         match = match_operation(site.method, site.path)
         if match.exact:
             continue
-        if (site.file, site.line) in _WILDCARD_ALLOWED:
+        if _site_key(site) in _WILDCARD_ALLOWED:
             continue
         violations.append(
             f"{site} 只能通配匹配到 {match.path}，但该调用点不含运行时 ID"
@@ -422,7 +434,7 @@ def test_wildcard_matches_are_intentional() -> None:
 
 def test_wildcard_allowlist_entries_are_live_and_used() -> None:
     """白名单不得腐烂：每条都必须对应活调用点，且实际发生了通配匹配。"""
-    by_key = {(s.file, s.line): s for s in CALL_SITES}
+    by_key = {_site_key(s): s for s in CALL_SITES}
     stale = [key for key in _WILDCARD_ALLOWED if key not in by_key]
     assert not stale, f"_WILDCARD_ALLOWED 中以下条目已不再对应活调用点：{stale}"
     unused = []
@@ -447,7 +459,7 @@ def test_literal_path_typo_is_detected() -> None:
     match = match_operation(bad.method, bad.path)
     # 能解析，但是通配——正是必须被守卫拦下的情形
     assert match.exact is False, "count 不应字面命中任何契约路径"
-    assert (bad.file, bad.line) not in _WILDCARD_ALLOWED
+    assert _site_key(bad) not in _WILDCARD_ALLOWED
 
 
 def test_discovers_enough_call_sites() -> None:
@@ -609,7 +621,7 @@ def test_undeclared_body_field_is_reported() -> None:
 
 def test_exemptions_still_map_to_live_call_sites() -> None:
     """豁免必须仍对应活调用点，否则覆盖率会静默萎缩。"""
-    live = {(s.file, s.line) for s in CALL_SITES}
+    live = {_site_key(s) for s in CALL_SITES}
     stale = [key for key in _EXEMPTIONS if key not in live]
     assert not stale, (
         "以下豁免条目已不对应任何活调用点，请删除："
@@ -619,7 +631,7 @@ def test_exemptions_still_map_to_live_call_sites() -> None:
 
 def test_exemptions_are_documented_runtime_payloads() -> None:
     """每条豁免都必须有理由，且对应调用点确实无法静态判定字段。"""
-    by_key = {(s.file, s.line): s for s in CALL_SITES}
+    by_key = {_site_key(s): s for s in CALL_SITES}
     for key, reason in _EXEMPTIONS.items():
         assert reason.strip(), f"豁免 {key} 缺少理由"
         site = by_key[key]

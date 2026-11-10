@@ -4,6 +4,7 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
 from app.agent.middleware import tool_call_status
+from app.adapters.business_envelope import is_error, payload, result_payload
 from app.agent.ports import BusinessGateway
 from app.agent.client.actions.collection_state import require_user as _require_user
 from app.chat.user import UserInfo
@@ -40,7 +41,7 @@ def build_collection_read_tools(business: BusinessGateway):
             params["type"] = type
         # 凭据在边界处绑定一次；下面的调用不再逐传 token。
         api = business.for_user(user.token)
-        return api.request("GET", "/api/client/collections", params=params)
+        return result_payload(api.request("GET", "/api/client/collections", params=params))
 
     @tool
     @tool_call_status(display_name="查看我的单部追番")
@@ -50,7 +51,9 @@ def build_collection_read_tools(business: BusinessGateway):
         err = _require_user(user)
         if err:
             return err
-        return business.for_user(user.token).request("GET", f"/api/client/collections/{subject_id}")
+        return result_payload(
+            business.for_user(user.token).request("GET", f"/api/client/collections/{subject_id}")
+        )
 
     @tool
     @tool_call_status(display_name="查看我的收藏统计")
@@ -59,7 +62,9 @@ def build_collection_read_tools(business: BusinessGateway):
         err = _require_user(user)
         if err:
             return err
-        return business.for_user(user.token).request("GET", "/api/client/collections/counts")
+        return result_payload(
+            business.for_user(user.token).request("GET", "/api/client/collections/counts")
+        )
 
     @tool
     @tool_call_status(display_name="获取我的观看画像")
@@ -69,11 +74,12 @@ def build_collection_read_tools(business: BusinessGateway):
         err = _require_user(user)
         if err:
             return err
-        data = business.for_user(user.token).request(
+        response = business.for_user(user.token).request(
             "GET", "/api/client/collections", params={"page": 1, "size": cap}
         )
-        if isinstance(data, dict) and data.get("error"):
-            return data
+        if is_error(response):
+            return result_payload(response)
+        data = payload(response)
         items = data.get("content") if isinstance(data, dict) else []
         return [_compact(item) for item in items][:cap]
 

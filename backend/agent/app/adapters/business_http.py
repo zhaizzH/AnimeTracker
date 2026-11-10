@@ -1,9 +1,22 @@
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
 
-from app.agent.ports import BusinessApi, BusinessGateway
+from app.adapters.business_envelope import classify
+from app.agent.ports import BusinessApi, BusinessEnvelope, BusinessGateway
 from app.shared.observability import get_trace_id
+
+
+def _unwrap(body: Any) -> Any:
+    """业务侧成功信封 ``{code,message,data}`` → ``data``；``Result<Void>`` 时省略 data。"""
+    if isinstance(body, dict):
+        if "data" in body:
+            return body["data"]
+        if "code" in body and "message" in body:
+            return None
+    return body
 
 
 def _build_headers(token: str | None) -> dict[str, str]:
@@ -32,7 +45,7 @@ class HttpBusinessGateway(BusinessGateway):
         token: str | None = None,
         json_body: dict | None = None,
         timeout_seconds: float | None = None,
-    ) -> dict | list | None:
+    ) -> BusinessEnvelope:
         headers = _build_headers(token)
         try:
             resp = httpx.request(
@@ -47,29 +60,27 @@ class HttpBusinessGateway(BusinessGateway):
             resp.raise_for_status()
             body = resp.json()
         except httpx.TimeoutException:
-            return {"error": True, "message": "后端服务超时"}
+            # 写操作可能已在 Business 侧生效：UNKNOWN，不重试，先读状态对账。
+            return classify({"error": True, "message": "后端服务超时"}, timed_out=True)
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 401:
-                return {"error": True, "code": 401, "message": "登录已过期，请重新登录"}
+                return classify({"error": True, "code": 401, "message": "登录已过期，请重新登录"})
             try:
                 error_body = e.response.json()
             except ValueError:
                 error_body = {}
-            return {
-                "error": True,
-                "code": error_body.get("code", e.response.status_code),
-                "message": error_body.get("message", f"后端返回错误: {e.response.status_code}"),
-            }
+            return classify(
+                {
+                    "error": True,
+                    "code": error_body.get("code", e.response.status_code),
+                    "message": error_body.get("message", f"后端返回错误: {e.response.status_code}"),
+                }
+            )
         except httpx.RequestError as e:
-            return {"error": True, "message": f"后端服务不可用: {str(e)}"}
-        if isinstance(body, dict):
-            # 业务侧成功响应使用 {code,message,data} 信封。成功接口在 result 为 null 时
-            # 可能省略 data；此时不要把信封泄漏给领域层调用方。
-            if "data" in body:
-                return body["data"]
-            if "code" in body and "message" in body:
-                return None
-        return body
+            return classify({"error": True, "message": f"后端服务不可用: {str(e)}"})
+        # 成功响应使用 {code,message,data} 信封；result 为 null 时可能省略 data。
+        # 不要把信封泄漏给领域层调用方。
+        return classify(_unwrap(body))
 
     def batch_subjects(self, subject_ids: list[int], *, token: str | None, exclude_collected: bool) -> dict | list | None:
         return self.request(

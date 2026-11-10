@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Mapping
+from typing import Any
 
+from app.adapters.business_envelope import is_error
 from app.adapters.redis.vector_set import probe_vector_set_commands
 from app.config import resolve_llm_provider
 
@@ -112,7 +113,7 @@ async def _probe_business(business: Any) -> str:
         BUSINESS_LIVENESS_PATH,
         timeout_seconds=PROBE_TIMEOUT_SECONDS,
     )
-    if isinstance(response, Mapping) and response.get("error"):
+    if is_error(response):
         return _DOWN
     return "ok"
 
