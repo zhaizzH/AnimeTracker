@@ -63,6 +63,9 @@ class _Service:
         self._lookups = RagLookups(
             authority=authority,
             business_search=business_search,
+            evidence=lambda ids: [
+                {"subjectId": sid, "type": 2, "nsfw": False, "active": True} for sid in ids
+            ],
             resolve=resolver,
         )
 

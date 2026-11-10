@@ -17,7 +17,7 @@ from typing import Any
 
 
 from app.rag.retrieval import RagRetrievalService, RetrievalCandidate
-from tests.rag._harness import build_retrieval
+from tests.rag._harness import build_retrieval, stub_evidence
 from app.rag.schemas import RetrievalQuery
 from app.rag.use_case import RetrieveSubjectsUseCase
 
@@ -109,7 +109,8 @@ class TestBusinessVerificationRequired:
             embeddings=None,
             authority_lookup=failing_authority,
             business_search=lambda q, token=None: [],
-        )
+        evidence_lookup=stub_evidence,
+)
         query = RetrievalQuery(keywords=["test"])
         result = service.retrieve(query, token=None)
         assert result.available is True or result.available is False

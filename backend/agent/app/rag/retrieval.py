@@ -62,7 +62,9 @@ class RagLookups:
 
     authority: AuthorityLookup
     business_search: AuthorityLookup
-    evidence: EvidenceLookup | None = None
+    #: Evidence 是最终权威边界（ADR 0011）：没有它就没有可用候选，
+    #: 所以它不是可选项——少传一个参数不该变成静默降级。
+    evidence: EvidenceLookup
     resolve: EntityResolveLookup | None = None
     lexical: AuthorityLookup | None = None
 
@@ -291,7 +293,7 @@ class RagRetrievalService:
             if candidate.subject_id in details_by_id
             and is_safe_authority_detail(details_by_id[candidate.subject_id], query)
         ]
-        if safe and lookups.evidence is not None:
+        if safe:
             safe, evidence_ok = enrich_evidence(safe, lookups.evidence)
             if not evidence_ok:
                 # Evidence 是数据进入 Agent 上下文前的最终权威边界。
@@ -305,14 +307,6 @@ class RagRetrievalService:
                 for candidate in safe
                 if candidate.evidence is not None
                 and matches_query_filters(candidate.evidence, query)
-            ]
-        elif safe:
-            # 未配置 Evidence 适配器时保留既有的业务侧回退行为；
-            # 该模式下没有可用于评估更丰富字段的证据载荷。
-            safe = [
-                candidate
-                for candidate in safe
-                if matches_query_filters(candidate.details or {}, query)
             ]
         ranked = safe if not has_textual_intent(query) else rerank(safe, query, preference)
         return RetrievalResult(available=True, items=ranked[:max(0, result_limit)])

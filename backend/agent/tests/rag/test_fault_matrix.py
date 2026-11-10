@@ -6,11 +6,12 @@
 
 from __future__ import annotations
 
+import pytest
 from dataclasses import dataclass
 from typing import Any
 
 
-from tests.rag._harness import build_retrieval, build_use_case
+from tests.rag._harness import build_retrieval, stub_evidence, build_use_case
 from app.rag.schemas import RetrievalQuery
 
 
@@ -86,7 +87,8 @@ class TestRedisFailure:
             embeddings=_MockEmbeddings(),
             authority_lookup=_mock_authority,
             business_search=_mock_business_search,
-        )
+        evidence_lookup=stub_evidence,
+)
         query = RetrievalQuery(keywords=["test"])
         result = service.retrieve(query, token=None)
         assert result.available is True
@@ -123,7 +125,8 @@ class TestEmbeddingFailure:
             embeddings=_MockEmbeddings(_fail=True),
             authority_lookup=_mock_authority,
             business_search=_mock_business_search,
-        )
+        evidence_lookup=stub_evidence,
+)
         query = RetrievalQuery(semantic_query="test query", keywords=["test"])
         result = service.retrieve(query, token=None)
         assert result.available is True
@@ -162,7 +165,8 @@ class TestBusinessFailure:
             embeddings=_MockEmbeddings(),
             authority_lookup=failing_authority,
             business_search=_mock_business_search,
-        )
+        evidence_lookup=stub_evidence,
+)
         query = RetrievalQuery(keywords=["test"])
         result = service.retrieve(query, token=None)
         assert result.available is False
@@ -182,7 +186,8 @@ class TestBusinessFailure:
             embeddings=_MockEmbeddings(),
             authority_lookup=failing_authority,
             business_search=failing_search,
-        )
+        evidence_lookup=stub_evidence,
+)
         query = RetrievalQuery(keywords=["test"])
         result = service.retrieve(query, token=None)
         assert result.available is False
@@ -340,7 +345,8 @@ class TestMalformedAuthorityShape:
             embeddings=_MockEmbeddings(),
             authority_lookup=lambda ids, exclude_collected=False: {"message": "ok"},
             business_search=lambda query: [],
-        )
+        evidence_lookup=stub_evidence,
+)
         result = service.retrieve(RetrievalQuery(keywords=["test"]))
 
         assert result.available is False
@@ -352,8 +358,17 @@ class TestMalformedAuthorityShape:
             embeddings=_MockEmbeddings(),
             authority_lookup=_mock_authority,
             business_search=lambda query: {"message": "ok"},
-        )
+        evidence_lookup=stub_evidence,
+)
         result = service.retrieve(RetrievalQuery(keywords=["test"]))
 
         assert result.available is False
         assert result.reason == "business_unavailable"
+
+
+def test_lookups_require_evidence():
+    """Evidence 是最终权威边界：少传一个参数必须在构造期就报错，而不是静默降级。"""
+    from app.rag.retrieval import RagLookups
+
+    with pytest.raises(TypeError):
+        RagLookups(authority=_mock_authority, business_search=_mock_business_search)  # type: ignore[call-arg]

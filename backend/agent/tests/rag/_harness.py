@@ -14,6 +14,14 @@ from app.rag.retrieval import RagLookups, RagRetrievalService
 from app.rag.use_case import RetrieveSubjectsUseCase
 
 
+def stub_evidence(ids):
+    """最小合法 Evidence 响应：只满足安全边界，不携带任何富字段。"""
+    return [
+        {"subjectId": subject_id, "type": 2, "nsfw": False, "active": True}
+        for subject_id in ids
+    ]
+
+
 class RetrievalHarness:
     def __init__(
         self,
@@ -22,7 +30,7 @@ class RetrievalHarness:
         *,
         authority_lookup: Any,
         business_search: Any,
-        evidence_lookup: Any = None,
+        evidence_lookup: Any,
         resolve_evidence_lookup: Any = None,
         lexical_search: Any = None,
     ) -> None:
@@ -45,7 +53,7 @@ def build_retrieval(
     *,
     authority_lookup: Any,
     business_search: Any,
-    evidence_lookup: Any = None,
+    evidence_lookup: Any,
     resolve_evidence_lookup: Any = None,
     lexical_search: Any = None,
 ) -> RetrievalHarness:
