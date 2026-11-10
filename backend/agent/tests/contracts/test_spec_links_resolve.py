@@ -63,3 +63,31 @@ def test_spec_markdown_links_resolve() -> None:
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+# --------------------------------------------------------------------------- #
+# spec 正文不得用行号引用代码
+# --------------------------------------------------------------------------- #
+
+_LINE_REF_RE = re.compile(r"[A-Za-z0-9_./-]+\.(?:py|ts|tsx|java):\d+")
+
+
+def test_spec_does_not_cite_line_numbers():
+    """spec 引用代码位置时写符号名，不写 ``path.py:行号``。
+
+    与上面「不查正文裸路径」的决定不冲突：那个正则分不清命名模式与路径，
+    这个只认「文件 + 冒号 + 行号」，没有歧义。
+
+    行号每次重构都会漂——2026-11 修过两次（守卫行号整段错位），而错位后的引用
+    照样能打开，看起来对、指的不是那段代码。符号名（函数 / 类 / 常量）不会漂。
+
+    许用写法：``app/api/sse.py`` 的 ``serialize_agent_event``、
+    ``HttpBusinessGateway.save_collection``。
+    """
+    offenders: list[str] = []
+    for spec in _iter_spec_files():
+        for lineno, line in enumerate(spec.read_text(encoding="utf-8").splitlines(), 1):
+            if _LINE_REF_RE.search(line):
+                offenders.append(f"{spec.relative_to(_SPEC_ROOT.parents[1])}:{lineno}: {line.strip()[:100]}")
+
+    assert not offenders, "spec 正文出现行号引用，改用符号名：\n" + "\n".join(offenders)

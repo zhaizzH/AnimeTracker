@@ -185,8 +185,8 @@ business.request("GET", "/api/client/collections/counts", token=user.token)
 
 2026-10-22 两次漂移演练（演练记录原在 OpenSpec 归档侧，该目录已整体移除；结论保留于此）证明了：
 
-- **契约侧漂移会变红**：把 save 操作的 `epStatus` 改名为 `ep_status`，失败信息点名 operation、字段与调用点 `business_http.py:92`。
-- **agent 侧漂移会变红**：把 `/collections/counts` 手误成 `/collections/count`，失败信息点名 `collections.py:60`。
+- **契约侧漂移会变红**：把 save 操作的 `epStatus` 改名为 `ep_status`，失败信息点名 operation、字段与调用点 `HttpBusinessGateway.save_collection`。
+- **agent 侧漂移会变红**：把 `/collections/counts` 手误成 `/collections/count`，失败信息点名 `app/agent/client/collections.py` 的 `get_my_stats`。
 
 同样重要的是它**不**证明什么：
 

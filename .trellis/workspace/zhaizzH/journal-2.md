@@ -540,3 +540,56 @@ importer 与 indexer 各有一份 48 行逐字相同的 profile 读投影。两�
 ### Next Steps
 
 - 11-02-business-envelope 的代码已合入 main，是否归档待确认；G6 能力/闲聊节点仍延后
+
+## Session 47: 网关信封收口、ChatRun 生命周期、两笔技术债、三轮 retro
+
+**Date**: 2026-11-10
+**Task**: business-envelope / business-http-envelope / chat-run-lifecycle / lifecycle-debt
+**Branch**: `main`
+
+### Summary
+
+把网关的「凭据 + 结果形状」两件事收在请求边界，再把 ChatRun 的状态写点与终态帧收成单一来源；
+随后三轮 retro 把踩过的坑变成脚本、测试与规则。测试 1026 → 1111。
+
+### Main Changes
+
+- `BusinessGateway` 只剩 `for_user`；8 处调用点与 RAG 三条链路改用绑定实例，检索层不再接触 token
+- `HttpBusinessGateway` 产出 `BusinessEnvelope`（OK/REJECTED/UNAVAILABLE/UNKNOWN），`classify()` 是失败形状的唯一构造点；19 处调用点与 4 处 `get("error")` 迁移
+- 契约测试白名单键从 `file:line` 改为 `(file, method, 源码路径模板)`，行号漂移不再致红
+- `RunLifecycle` 收口 `run.status` 写点（5→1）；`END` 生产者 2→1；`absorb()` 收口封存与外来 END 判定
+- `RagLookups.evidence` 改必填，删掉「未配 Evidence」的降级分支
+- retro 产出：`scripts/dev/mutate.py`、协议 `get_type_hints` 对拍、review-bar 五条规则、spec 禁行号引用
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `dd1d284f` | refactor(agent): 网关凭据收在请求边界，ports 声明 BusinessEnvelope |
+| `e7bdd3e5` | feat(agent): business_http 产出 BusinessEnvelope |
+| `9cfaebc6` | chore(task): archive business-envelope 与 business-http-envelope |
+| `ca9476fd` | fix(agent): 按审查补齐信封声明与 fail-closed |
+| `a3d8841a` | refactor(chat): RunLifecycle 收口状态写入，END 只剩一个生产者 |
+| `6dcf3bee` | chore(task): archive chat-run-lifecycle |
+| `76ccfa39` | refactor(rag): RagLookups.evidence 改必填 |
+| `8759b22b` | refactor(chat): RunLifecycle.absorb 收口封存与外来 END 判定 |
+| `a41b32b2` | chore(task): archive lifecycle-debt |
+| `9fe10a9c` | docs(retro): 变异脚本与两条审查规则 |
+| `60fb3aa2` | test(adapters): 协议与实现逐方法对拍 |
+| `b8aebd2c` | docs(review): 计划断言当场跑，暂存清单出现未编辑文件先确认 |
+
+### Testing
+
+- [OK] pytest 1060 → 1111 passed；ruff 全绿
+- [OK] 变异验证：超时→REJECTED、429→REJECTED、删 evidence fail-closed、absorb 封存仍交付、协议注解改回 dict、spec 行号引用 —— 逐条转红并还原
+- [！] 三轮假绿被抓：`for_user` 替身自实现、raw dict 替身让 `isinstance` 恒真、`_finish` 去重无用例覆盖
+- [！] 同工作区被另一会话并发修改（`ports.py` 的 BusinessEnvelope），靠测试数 1027 异常才发现
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 无待办任务；G6 能力/闲聊节点仍延后
+- 本机文件（`.agents/skills`、`docs/agents/local-env.md`、`AGENTS.md`）不进仓库，换机需重贴

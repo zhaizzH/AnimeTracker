@@ -149,7 +149,7 @@ candidates = [item for item in candidates if item.subject_id in allowed_subject_
 #### 2. Signatures
 
 - 序列化单一入口：`app/api/sse.py`；结束事件必须设置 `is_end=true`。
-- **两层枚举，别搞混**：内部事件 `AgentEvent` / `AgentEventType` 定义在 `app/chat/events.py`（**六值**：answer / thinking / function_call / status / ui_action / `END`）；wire 侧 `AssistantResponse` / `MessageType` 定义在 `app/api/schemas/sse.py`（**五值**：上述前五个，**无 `end`**）。`app/api/sse.py:10-11` 把 `AgentEventType.END` 显式转成 `is_end=true` 后再转成 `MessageType.ANSWER`，即内部六值 → wire 五值的唯一收敛点。
+- **两层枚举，别搞混**：内部事件 `AgentEvent` / `AgentEventType` 定义在 `app/chat/events.py`（**六值**：answer / thinking / function_call / status / ui_action / `END`）；wire 侧 `AssistantResponse` / `MessageType` 定义在 `app/api/schemas/sse.py`（**五值**：上述前五个，**无 `end`**）。`app/api/sse.py` 的 `serialize_agent_event` 把 `AgentEventType.END` 显式转成 `is_end=true` 后再转成 `MessageType.ANSWER`，即内部六值 → wire 五值的唯一收敛点。
 - 传输路径：浏览器只请求 Spring 代理路径（`/api/{client,admin}/agent/...`），不配置或直连 Agent 的 `:8090`。
 - **wire 帧格式（不得凭 spec 文字推断）**：每帧只有 `data:` 行、`\n\n` 分帧、类型在 JSON 内部的 `type` 字段；不使用 `event:` / `id:` / `retry:` 行。
 
@@ -192,7 +192,7 @@ candidates = [item for item in candidates if item.subject_id in allowed_subject_
 #### 7. Wrong vs Correct
 
 - Wrong：把 `end` 当作 `type` 枚举值（旧 spec 文字曾如此表述）；或假设每个帧都带 `content` 子字段。
-- Correct：wire 类型枚举五个（不含 `end`），结束由 `is_end=true` 表达；消费方把 `content` 子字段视为可选。实现以 `app/api/sse.py:10-11` 为准，spec 文字与之冲突时以代码为权威。
+- Correct：wire 类型枚举五个（不含 `end`），结束由 `is_end=true` 表达；消费方把 `content` 子字段视为可选。实现以 `app/api/sse.py` 的 `serialize_agent_event` 为准，spec 文字与之冲突时以代码为权威。
 
 ### Scenario: Chat run 生命周期与重连
 
@@ -283,12 +283,17 @@ candidates = [item for item in candidates if item.subject_id in allowed_subject_
   `observability._ALLOWED_FIELDS`，否则被白名单静默丢弃。
 - **历史窗口**：gateway prompt 只取最近 12 条且 ≤2000 字（`_recent_history_text`），截断加「（更早的对话已省略）」。
   最新一条永远保留。域节点 prompt **不收窄**——那里需要完整上下文。
-- `extract_text`（`runtime.py:27`）统一处理「字符串 content」与「content 块列表」两种模型返回形态；无 `text` 项时返回空串。
+- `extract_text`（`app/agent/client/runtime.py`）统一处理「字符串 content」与「content 块列表」两种模型返回形态；无 `text` 项时返回空串。
 
 ### Business 响应守卫
 
-- `HttpBusinessGateway.request` 返回类型为 `dict | list | None`：Java 成功响应缺 `data` 时**显式 `return None`**（`business_http.py:68`）。
-- 消费方一律以 `if isinstance(data, dict) and data.get("error")` 守卫，**不得裸调 `response.get(...)`**。既有守卫见 `app/agent/client/actions/collection_state.py:24`、`actions/collection_type.py:54,107`、`actions/subject_resolution.py:96,273,378,389`、`actions/wishlist.py:54,83`、`actions/collection_progress.py:44,73`，以及 `app/agent/client/collections.py:75`（唯一不在 `actions/` 子目录的消费方）。
+- `HttpBusinessGateway` 的**每个方法**返回 `BusinessEnvelope`（`app/agent/ports.py` 的 `BusinessApi` 声明，`app/adapters/business_envelope.py::classify` 是失败形状的唯一构造点）。
+  结局四值：`OK` / `REJECTED`（4xx）/ `UNAVAILABLE`（429、5xx、连接失败）/ `UNKNOWN`（超时，`indeterminate` 为真，写操作不得重试）。
+  Java 成功响应缺 `data` 时 `envelope.data is None`。
+- 消费方判据用 `business_envelope.is_error(response)` / `envelope.ok` / `envelope.code`，**不得**对结果用 `isinstance(data, dict)` 或裸调 `.get("error")`——信封不是 dict。
+- 需要还原成领域 dict / 工具返回值时用 `payload(response)`（取载荷）或 `result_payload(response)`（失败时还原成 `{"error": True, "code", "message", "retryable"/"indeterminate"}`）。
+- 行提取统一用 `business_envelope.items(response)`：返回 `None` 表示**形状无法识别**，调用方必须 fail-closed；`[]` 才是合法空结果。
+- 协议一致性由 `tests/adapters/test_business_api.py` 的 `get_type_hints` 对拍守住（返回注解 ≠ `BusinessEnvelope` 即红）。
 
 ### 安全写操作
 

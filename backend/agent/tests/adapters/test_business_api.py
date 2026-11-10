@@ -1,7 +1,8 @@
 """`BusinessApi` / `for_user` 的绑定契约。
 
-目标：把「每次调用都传 token」换成「构造时绑定凭据」。本片只做 expand——
-旧 `BusinessGateway` 方法保持不变，新接口先存在、先被测试钉住，调用点再分批迁移。
+目标：把「每次调用都传 token」换成「构造时绑定凭据」。expand 与 contract 两片都已完成：
+`BusinessGateway` 只剩 `for_user`，带 token 的方法是 `HttpBusinessGateway` 的实现细节，
+由 `BoundBusinessGateway` 独占调用。协议与实现的返回类型由本文件末尾的对拍测试守住。
 """
 
 from __future__ import annotations
