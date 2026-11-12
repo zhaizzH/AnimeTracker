@@ -440,7 +440,7 @@ curl -X POST http://localhost:8080/api/client/subjects/lexical-search \
 以下事项在 2026-11-12 文档核对时逐条复核，仍无法仅从代码确定，需维护者确认后补齐：
 
 1. **`jobs/indexer` 门禁阈值是否合适**：阈值已固化为 `jobs/indexer/gate.py` 的常量（覆盖率 99.5%、MRR@10 0.90、Recall@20 0.85、nDCG@10 0.75、Redis P95 < 250 ms、补齐后 P95 < 500 ms、内存 ≤ 60%），并已列入 [`backend/agent/README.md`](backend/agent/README.md)。开放的是「这些值是否适配当前数据规模」，不是「阈值是多少」。
-2. **旧索引链路退役计划**：`job` 表中 `type='RAG_INDEX'` 旧队列与 `type='SEARCH_INDEX'` 新链路并存，`--queue` 默认 `both`；下线时间与 `RAG_INDEX` 停止登记时机未在代码或文档中标注。
+2. **旧索引链路退役计划**：`job` 表中 `type='RAG_INDEX'` 旧队列与 `type='SEARCH_INDEX'` 新链路并存，`--queue` 默认 `both`。退役开关已就位（`RAG_LEGACY_QUEUE_ENABLED=false`），四步收口顺序见 [`backend/agent/README.md`](backend/agent/README.md)。
 3. **测试基线未复核**：本仓库文档中的 Java/Python 测试通过数为带日期的**历史基线**（详见 [`.trellis/spec/backend/index.md`](.trellis/spec/backend/index.md)），本次未重跑测试套件；引用前需按其中命令重新实测。
 
 > 已解决并移出本清单：前端三份子包 README 已补建；`importer.pid` / `indexer-remaining.json` 已由 `.gitignore` 覆盖；`docs/deploy/` 部署套件已入库，`application-prod.yml` 确认为故意不建（部署方案 §5.1）。

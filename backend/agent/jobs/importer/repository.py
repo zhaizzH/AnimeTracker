@@ -109,6 +109,9 @@ class ImportRepository:
         self._queue = JobQueue(session)
         self._search_policy = policy_for("SEARCH_INDEX")
         self._rag_policy = policy_for("RAG_INDEX")
+        # 旧 Subject 兼容队列的退役开关（阅 README「旧索引链路退役计划」）。
+        # 默认开启；置 false 后导入只登记 SEARCH_INDEX。
+        self._legacy_queue_enabled = _env_flag(os.getenv("RAG_LEGACY_QUEUE_ENABLED"), default=True)
 
     def write_bundle(self, bundle: ImportBundle, index_version: str) -> ImportWriteResult:
         with self._session.begin():
@@ -148,7 +151,11 @@ class ImportRepository:
             profile = build_subject_profile(
                 profile_row.source, self._embedding_model, self._embedding_dimensions
             )
-            status = self._upsert_index_job(subject_id, index_version, profile.content_hash)
+            status = (
+                self._upsert_index_job(subject_id, index_version, profile.content_hash)
+                if self._legacy_queue_enabled
+                else "UNCHANGED"
+            )
             # 为在线索引保留旧的 Subject 队列，同时为每个可检索实体
             # 发布一个确定性任务。该辅助方法直接复用当前事务
             # （而不是独立的 SearchIndexJobRepository——
@@ -715,6 +722,13 @@ class ImportRepository:
             ),
         )
         return "PENDING" if result == "PENDING" else "UNCHANGED"
+
+def _env_flag(value: str | None, *, default: bool) -> bool:
+    """环境变量布尔开关：未设置取 default，其余按显式假值判定。"""
+    if value is None:
+        return default
+    return value.strip().lower() not in {"0", "false", "no", "off"}
+
 
 def _json_values(value: object) -> tuple[str, ...]:
     """读取 JSON 列表，且不让格式错误的详情数据中断导入。"""

@@ -562,4 +562,12 @@ A：这是既有设计，删除会话使用 POST 而非 DELETE。
 ## 待补充
 
 1. **评测框架的使用入口**：`tests/evals/` 提供 metrics / runner / golden case 生成器，`generate_golden_cases.py` 有 `--output` 参数，但评测的整体执行方式（是否仅经 pytest 驱动、是否有独立 CLI）在代码中未见统一入口，待确认。
-2. **旧索引链路退役计划**：统一 `job` 表中的旧 `type='RAG_INDEX'` 队列与 `type='SEARCH_INDEX'` + `search_document` 新链路并存，`--queue` 默认 `both`；何时收窄为 `search` 并停止登记 `RAG_INDEX` 任务未在代码中标注。
+2. **旧索引链路退役计划**：旧 `type='RAG_INDEX'` 队列与 `type='SEARCH_INDEX'` 新链路并存，`--queue` 默认 `both`。退役开关已就位：`RAG_LEGACY_QUEUE_ENABLED=false` 后导入不再登记 `RAG_INDEX`（`tests/jobs/importer/test_search_outbox.py` 覆盖）。按以下顺序收口：
+
+   1. 把 `RAG_LEGACY_QUEUE_ENABLED=false` 写进生产 env，重启导入进程。
+   2. 观察旧队列排空（只剩终态才算空）：
+      ```sql
+      SELECT status, COUNT(*) FROM job WHERE type='RAG_INDEX' GROUP BY status;
+      ```
+   3. 连续 7 天没有 `PENDING` / `CLAIMED` 后，把 `jobs/indexer` 的 `--queue` 默认值从 `both` 改为 `search`。
+   4. 再观察 7 天无 legacy 消费日志，删除 `RAG_INDEX` 的入队与消费分支，以及 `--queue legacy`。

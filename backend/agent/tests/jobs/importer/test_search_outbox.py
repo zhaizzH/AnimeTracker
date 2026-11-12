@@ -217,3 +217,65 @@ def test_write_bundle_publishes_legacy_and_generic_outboxes_for_complete_entitie
         (EntityKind.CHARACTER, 220, "character-profile-v1"),
         (EntityKind.EPISODE, 1001, "episode-profile-v1"),
     ]
+
+
+def test_legacy_queue_switch_stops_registering_rag_index(monkeypatch):
+    """RAG_LEGACY_QUEUE_ENABLED=false 后导入只登记 SEARCH_INDEX，旧 RAG_INDEX 不再新增。
+
+    退役判据见 backend/agent/README.md「旧索引链路退役计划」。把开关删掉、
+    或把条件写反，本用例都会红。
+    """
+    monkeypatch.setenv("RAG_LEGACY_QUEUE_ENABLED", "false")
+    subject = normalize_subject(
+        {
+            "id": 2,
+            "type": 2,
+            "nsfw": False,
+            "name": "Switch Test",
+            "summary": "summary",
+            "tags": [],
+            "meta_tags": [],
+            "infobox": [],
+        },
+        [],
+        [],
+    )
+    assert subject is not None
+    repo = ImportRepository(_BundleSession())
+    monkeypatch.setattr(repo, "_upsert_subject", lambda subject, cover: 202)
+    monkeypatch.setattr(repo, "_upsert_aliases", lambda *args: None)
+    monkeypatch.setattr(repo, "_replace_free_tags", lambda *args: None)
+    monkeypatch.setattr(repo, "_upsert_meta_tags", lambda *args: None)
+    monkeypatch.setattr(repo, "_upsert_persons", lambda *args, **kwargs: {})
+    monkeypatch.setattr(repo, "_upsert_subject_person_credits", lambda *args, **kwargs: None)
+    monkeypatch.setattr(repo, "_upsert_characters", lambda *args, **kwargs: {})
+    monkeypatch.setattr(repo, "_upsert_subject_characters", lambda *args: None)
+    monkeypatch.setattr(repo, "_upsert_character_actors", lambda *args: None)
+    monkeypatch.setattr(repo, "_replace_episodes", lambda *args: None)
+    monkeypatch.setattr("jobs.importer.repository.upsert_relations", lambda *args: None)
+    monkeypatch.setattr(
+        repo,
+        "_profile_query",
+        _StubProfileQuery(SubjectProfileSource(title="Switch Test")),
+    )
+    legacy_calls: list[tuple] = []
+    monkeypatch.setattr(repo, "_upsert_index_job", lambda *args: legacy_calls.append(args) or "PENDING")
+    search_calls: list[EntityKind] = []
+    monkeypatch.setattr(
+        repo,
+        "_upsert_search_index_job",
+        lambda kind, *args: search_calls.append(kind) or "PENDING",
+    )
+
+    result = repo.write_bundle(
+        ImportBundle(
+            subject=subject,
+            cover=CoverResult("", "", None, "MISSING", subject.source_fetched_at),
+            episodes=(),
+        ),
+        "v1",
+    )
+
+    assert result.subject_id == 202
+    assert legacy_calls == []
+    assert search_calls == [EntityKind.SUBJECT]
