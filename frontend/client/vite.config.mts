@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
+import browserTargets from '../browsers.mjs';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -30,6 +31,8 @@ export default defineConfig({
   },
   server: { port: 5173, proxy: { '/api': { target: 'http://localhost:8080', changeOrigin: true }, '/media': { target: 'http://localhost:9000/anime-tracker', changeOrigin: true, rewrite: (p) => p.replace(/^\/media/, '') } } },
   build: {
+    // 下限见 frontend/BROWSERS.md，单一来源 frontend/browsers.mjs。
+    target: browserTargets,
     // Framework chunks stay below 560 kB minified and 186 kB gzip; larger regressions still warn.
     chunkSizeWarningLimit: 560,
     rollupOptions: {
