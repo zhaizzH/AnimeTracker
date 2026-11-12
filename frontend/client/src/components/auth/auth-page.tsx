@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { authApi, publishSessionAvailable, useAuthStore } from '@shared';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Label } from '@/components/ui/label';
 import { Logo, LogoIcon } from '@/components/logo';
@@ -275,13 +274,14 @@ export function AuthPage() {
 
           <p className="text-muted-foreground text-xs">
             继续即表示你同意本站的
-            <a className="underline underline-offset-4 hover:text-primary" href="#">
+            {/* 条款页尚未上线：用 button 占位，避免 href="#" 把键盘与读屏用户带进空跳转。 */}
+            <button type="button" className="underline underline-offset-4 hover:text-primary">
               服务条款
-            </a>
+            </button>
             与
-            <a className="underline underline-offset-4 hover:text-primary" href="#">
+            <button type="button" className="underline underline-offset-4 hover:text-primary">
               隐私政策
-            </a>
+            </button>
             。
           </p>
         </div>

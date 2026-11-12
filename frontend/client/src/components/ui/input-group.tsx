@@ -55,6 +55,7 @@ const inputGroupAddonVariants = cva(
   }
 )
 
+/* eslint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- 点击附加区只是把焦点转给同组的 input；输入框本身键盘可达，键盘用户不依赖这条指针便捷路径。 */
 function InputGroupAddon({
   className,
   align = "inline-start",
@@ -76,6 +77,7 @@ function InputGroupAddon({
     />
   )
 }
+/* eslint-enable jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */
 
 const inputGroupButtonVariants = cva(
   "flex items-center gap-2 text-sm shadow-none",

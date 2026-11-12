@@ -7,7 +7,6 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/s
 import { AppSidebar, ADMIN_NAV_ITEMS } from '@/components/app-sidebar';
 import { Footer } from '@/components/footer';
 import { NavUser } from '@/components/nav-user';
-import { ThemeBridge } from '@/components/theme-bridge';
 import { ThemeSwitcher } from '@/components/theme-switcher';
 import { toastError } from '@/lib/toast';
 

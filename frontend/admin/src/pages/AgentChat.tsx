@@ -91,18 +91,20 @@ export default function AgentChat() {
             return (
               <li
                 key={id}
-                className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-sm ${id === activeId ? 'bg-muted' : ''}`}
-                onClick={() => select(id)}
+                className={`flex items-center gap-2 px-3 py-2 text-sm ${id === activeId ? 'bg-muted' : ''}`}
               >
-                <span className="flex-1 truncate">
+                <button
+                  type="button"
+                  onClick={() => select(id)}
+                  className="flex-1 truncate text-left hover:underline"
+                >
                   {String((s as { title?: unknown }).title ?? (s as { id?: unknown }).id)}
-                </span>
+                </button>
                 {activeId === id && (
-                  // 阻止冒泡，避免触发外层会话选择
                   <Button
                     size="sm"
                     variant="destructive"
-                    onClick={(e) => { e.stopPropagation(); remove(id); }}
+                    onClick={() => remove(id)}
                   >
                     删
                   </Button>

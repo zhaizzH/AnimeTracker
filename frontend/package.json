@@ -1,12 +1,24 @@
 {
   "name": "animetracker-frontend",
   "private": true,
-  "workspaces": ["packages/*", "client", "admin"],
+  "workspaces": [
+    "packages/*",
+    "client",
+    "admin"
+  ],
   "scripts": {
     "dev:client": "npm run dev -w client",
     "dev:admin": "npm run dev -w admin",
     "build": "npm run build -w client && npm run build -w admin",
     "test": "npm run test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint client/src admin/src packages/shared/src"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "typescript-eslint": "^8.72.2"
   }
 }

@@ -15,6 +15,8 @@ describe('client 基础设施', () => {
 
   it('cn() 合并冲突的 Tailwind 类', () => {
     expect(cn('px-2', 'px-4')).toBe('px-4');
+    // 故意传假值，验证 cn() 会丢掉它们；常量表达式在这里正是被测输入。
+    // eslint-disable-next-line no-constant-binary-expression
     expect(cn('text-foreground', false && 'hidden', undefined)).toBe('text-foreground');
   });
 

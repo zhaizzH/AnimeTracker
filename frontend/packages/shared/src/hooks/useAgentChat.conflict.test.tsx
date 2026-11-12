@@ -51,7 +51,7 @@ const conflictError = () =>
 async function setupConflict(history: Array<{ role: string; content: string }> = []) {
   const api = createApi();
   vi.mocked(api.history).mockResolvedValue(history as never);
-  streamSseMock.mockImplementation((opts: { onEvent: OnEvent }) => {
+  streamSseMock.mockImplementation(() => {
     if (streamSseMock.mock.calls.length === 1) return Promise.reject(conflictError());
     return new Promise<void>(() => {});
   });

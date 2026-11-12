@@ -77,7 +77,7 @@ export default function Subjects() {
   // 展开与标签搜索只是视图状态，不进请求参数；已选标签始终置顶，避免冷门标签被折叠隐藏
   const [tagsExpanded, setTagsExpanded] = useState(false);
   const [tagQuery, setTagQuery] = useState('');
-  const selectedTags = filters.tag ?? [];
+  const selectedTags = useMemo(() => filters.tag ?? [], [filters.tag]);
   const searchingTags = tagQuery.trim().length > 0;
   const showTagSearch = (tags?.length ?? 0) > TAG_LIMIT;
 

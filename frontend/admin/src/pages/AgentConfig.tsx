@@ -126,7 +126,7 @@ export default function AgentConfig() {
       setKeys(ks);
       if (ks[0]) loadDetail(ks[0]);
     }
-  }, [promptsData.data]);
+  }, [promptsData.data, keys.length]);
 
   // 模型配置首次到达后回填：仅 override 字段填入 value，default 字段留空由 placeholder 呈现。
   // 仅在尚未初始化时回填，避免后台刷新把用户正在编辑的值覆盖掉。

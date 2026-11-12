@@ -267,7 +267,7 @@ export function useAgentChat(
     if (state.status !== 'running' || !state.run_id) return;
 
     void replayRun(state.run_id, lease);
-  }, [loadHistory, replayRun]);
+  }, [loadHistory, replayRun, addNotice, sub]);
   const create = useCallback(async () => {
     setReady(false);
     const s = await apiRef.current.createSession();
