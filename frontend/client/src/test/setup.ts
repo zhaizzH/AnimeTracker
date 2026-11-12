@@ -2,9 +2,27 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
-// vitest 未开启 globals，@testing-library/react 的自动 cleanup 不会注册；
-// 不显式清理会导致 DOM 跨用例累积，使角色查询出现重复匹配。
-afterEach(() => cleanup());
+// React 告警在绿测里会积灰：每条用例结束时，把本用例内出现的 React 告警变成失败。
+// 除明确列出的上游告警外，任何 Warning: 一律失败（包括 act / ref / DOM nesting）。
+const KNOWN_REACT_WARNINGS: RegExp[] = [];
+
+const pendingWarnings: string[] = [];
+const originalConsoleError = console.error;
+console.error = (...args: unknown[]) => {
+  const message = typeof args[0] === 'string' ? args[0] : String(args[0] ?? '');
+  if (message.startsWith('Warning:')) pendingWarnings.push(message.split('\n')[0]);
+  originalConsoleError(...args);
+};
+
+afterEach(() => {
+  cleanup();
+  const unexpected = pendingWarnings
+    .splice(0)
+    .filter((warning) => !KNOWN_REACT_WARNINGS.some((pattern) => pattern.test(warning)));
+  if (unexpected.length > 0) {
+    throw new Error(`React 告警 ${unexpected.length} 条：\n${unexpected.join('\n')}`);
+  }
+});
 
 // jsdom 未实现 matchMedia；主题解析（resolveMode）与主题桥依赖它。
 if (typeof window !== 'undefined' && !window.matchMedia) {

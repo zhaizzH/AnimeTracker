@@ -89,11 +89,13 @@ describe('Subjects', () => {
     // year
     await u.click(screen.getByRole('combobox', { name: '年份' }));
     await u.click(await screen.findByRole('option', { name: '2026' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '年份' })).toHaveTextContent('2026'));
     await waitFor(() => expect(subjectsApi.search).toHaveBeenLastCalledWith(expect.objectContaining({ year: 2026 })));
 
     // weekday
     await u.click(screen.getByRole('combobox', { name: '星期' }));
     await u.click(await screen.findByRole('option', { name: '周三' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '星期' })).toHaveTextContent('周三'));
     await waitFor(() => expect(subjectsApi.search).toHaveBeenLastCalledWith(expect.objectContaining({ weekday: 3 })));
   });
 
