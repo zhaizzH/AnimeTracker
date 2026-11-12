@@ -415,7 +415,7 @@ curl -X POST http://localhost:8080/api/client/subjects/lexical-search \
 | `backend/agent/jobs/importer/` | `jobs/indexer`、`jobs/backfill` | 导入写入事实表并登记索引任务；回填补齐人物/角色详情 |
 | `docs/database/` | business + agent/jobs | 库表结构的唯一事实来源 |
 | `docs/spec/openapi.yaml` | `backend/business` | 手工维护的接口契约，用于跨层校验 |
-| `.github/workflows/ci.yml` | 前端 / business / agent | 四个并行作业：frontend（typecheck + test + build）、backend-java（`mvn -B test`）、backend-python（ruff + contracts + pytest）、e2e-browser（`nav-smoke` 真浏览器冒烟） |
+| `.github/workflows/ci.yml` | 前端 / business / agent | 五个并行作业：frontend（lint + typecheck + test + build）、doc-facts（文档事实检查）、backend-java（`mvn -B test`）、backend-python（ruff + contracts + pytest）、e2e-browser（nav-smoke + auth-smoke 真浏览器冒烟） |
 
 ---
 

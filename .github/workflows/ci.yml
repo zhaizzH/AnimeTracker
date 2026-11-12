@@ -67,7 +67,7 @@ jobs:
       - run: uv run pytest
         working-directory: backend/agent
 
-  # 真浏览器守卫：nav-smoke 断言「agent 发起的导航不关浮层」。
+  # 真浏览器守卫：nav-smoke 断言「agent 发起的导航不关浮层」；auth-smoke 断言未登录被拦到 /login 且登录后回到站点根。
   # 单独成 job 而不是并进 frontend：失败原因域不同（浏览器 / dev server / 时序），
   # 混在一起日志读不出是谁挂的。少见的 npm ci 多跑一遍换来清楚归因，两个 job 并行不吃总时长。
   e2e-browser:
@@ -101,3 +101,8 @@ jobs:
           CI_STRICT: '1'
           CHROME_NO_SANDBOX: '1'
         run: node scripts/e2e/nav-smoke.mjs
+      - name: e2e auth smoke
+        env:
+          CI_STRICT: '1'
+          CHROME_NO_SANDBOX: '1'
+        run: node scripts/e2e/auth-smoke.mjs
