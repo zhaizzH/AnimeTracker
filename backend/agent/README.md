@@ -542,9 +542,24 @@ A：这是既有设计，删除会话使用 POST 而非 DELETE。
 - **提示词**：本地 Markdown 位于 `resources/prompt/`，线上托管版本存于 Redis。
 - **后端总览**：[`../README.md`](../README.md) · **项目总览**：[`../../README.md`](../../README.md)
 
+## 索引发布门禁阈值
+
+`jobs/indexer/gate.py` 已把阈值固化为常量，门禁 fail-closed：任一缺失或不达线都不激活版本。
+
+| 常量 | 要求 | 含义 |
+|---|---|---|
+| `INDEX_COVERAGE_MIN` | 0.995 | 索引覆盖率 ≥ 99.5% |
+| `MRR10_MIN` | 0.90 | MRR@10 ≥ 0.90 |
+| `RECALL20_MIN` | 0.85 | Recall@20 ≥ 0.85 |
+| `NDCG10_MIN` | 0.75 | nDCG@10 ≥ 0.75 |
+| `REDIS_P95_MAX_MS` | 250.0 | Redis P95 严格低于 250 ms |
+| `HYDRATED_P95_MAX_MS` | 500.0 | 补齐后 P95 严格低于 500 ms |
+| `MEMORY_UTILIZATION_MAX` | 0.60 | 内存利用率 ≤ 60% |
+
+另有非数值硬性要求：必需评测恰好 120 条且全通过、NSFW 与非动画条目为 0、人工检查 ≥ 20 条且严重错误为 0、
+评测状态必须显式为 `RELEASE_CANDIDATE`。需要随数据规模复核的是「阈值是否合适」，不是「阈值是多少」。
+
 ## 待补充
 
-1. **门禁阈值未文档化**：`quality` / `capacity` / `eval` / `latency` / `human` 五份报告的合格线由 `jobs/indexer/gate.py` 解释，但其数值随数据规模与嵌入额度变化，代码与文档中均无建议基准。
-2. **评测框架的使用入口**：`tests/evals/` 提供 metrics / runner / golden case 生成器，`generate_golden_cases.py` 有 `--output` 参数，但评测的整体执行方式（是否仅经 pytest 驱动、是否有独立 CLI）在代码中未见统一入口，待确认。
-3. **旧索引链路退役计划**：统一 `job` 表中的旧 `type='RAG_INDEX'` 队列与 `type='SEARCH_INDEX'` + `search_document` 新链路并存，`--queue` 默认 `both`；何时收窄为 `search` 并停止登记 `RAG_INDEX` 任务未在代码中标注。
-4. **生产部署套件未入库**：服务器本地存在部署套件（`../docs/deploy/`：nginx / systemd / 部署方案.md），但被根 `.gitignore` 忽略，不随仓库分发，新检出需另行获取。
+1. **评测框架的使用入口**：`tests/evals/` 提供 metrics / runner / golden case 生成器，`generate_golden_cases.py` 有 `--output` 参数，但评测的整体执行方式（是否仅经 pytest 驱动、是否有独立 CLI）在代码中未见统一入口，待确认。
+2. **旧索引链路退役计划**：统一 `job` 表中的旧 `type='RAG_INDEX'` 队列与 `type='SEARCH_INDEX'` + `search_document` 新链路并存，`--queue` 默认 `both`；何时收窄为 `search` 并停止登记 `RAG_INDEX` 任务未在代码中标注。

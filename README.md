@@ -33,7 +33,7 @@
 - **管理端运营**：仪表盘统计、番剧 / 用户 / 导入任务 / 操作审计日志管理，以及提示词与模型配置热更新。
 - **全栈工程参考**：覆盖前后端分离、多模块后端、端口与适配器分层、SSE 流式、跨层契约校验、结构化日志、发布门禁与 CI 的完整链路。
 
-**不适合的场景**：仓库不提供托管部署编排与在线演示，也不含容器镜像与反向代理配置（服务器本地另有未入库的部署套件，见 [`docs/README.md`](docs/README.md)），需要自行准备 MySQL、Redis、MinIO 与 LLM API Key 后逐模块本地启动。
+**不适合的场景**：仓库不提供托管部署编排与在线演示，也不含容器镜像；服务器部署所需的 nginx / systemd / 部署方案见 [`docs/deploy/`](docs/deploy/)，仍需自行准备 MySQL、Redis、MinIO 与 LLM API Key 后逐模块启动。
 
 ---
 
@@ -176,7 +176,7 @@ AnimeTracker/
 │   ├── database/                 # 数据库建表脚本 (db-schema.sql，唯一结构事实来源，无版本化迁移)
 │   ├── spec/                     # OpenAPI 3.0 接口规范定义 (openapi.yaml)
 │   ├── retrospective/            # 阶段性设计复盘
-│   ├── deploy/                   # 部署套件：nginx / systemd / 部署方案.md（本地产物，不入版本控制）
+│   ├── deploy/                   # 部署套件：nginx / systemd / 部署方案.md（随仓库跟踪）
 │   └── superpowers/              # 规划、设计与交接文档（本地产物，不入版本控制）
 ├── .trellis/                     # Trellis 任务与工作区管理（开发流程工具链）
 └── .github/workflows/            # GitHub Actions 持续集成工作流
@@ -415,7 +415,7 @@ curl -X POST http://localhost:8080/api/client/subjects/lexical-search \
 | `backend/agent/jobs/importer/` | `jobs/indexer`、`jobs/backfill` | 导入写入事实表并登记索引任务；回填补齐人物/角色详情 |
 | `docs/database/` | business + agent/jobs | 库表结构的唯一事实来源 |
 | `docs/spec/openapi.yaml` | `backend/business` | 手工维护的接口契约，用于跨层校验 |
-| `.github/workflows/ci.yml` | 前端 / business / agent | 三个并行作业：typecheck、`mvn -B test`、`uv run pytest` |
+| `.github/workflows/ci.yml` | 前端 / business / agent | 四个并行作业：frontend（typecheck + test + build）、backend-java（`mvn -B test`）、backend-python（ruff + contracts + pytest）、e2e-browser（`nav-smoke` 真浏览器冒烟） |
 
 ---
 
@@ -437,14 +437,13 @@ curl -X POST http://localhost:8080/api/client/subjects/lexical-search \
 
 ## ⚠️ 待补充
 
-以下事项在 2026-10-13 文档核对时逐条复核，仍无法仅从代码确定，需维护者确认后补齐：
+以下事项在 2026-11-12 文档核对时逐条复核，仍无法仅从代码确定，需维护者确认后补齐：
 
-1. **生产部署形态**：仓库不跟踪部署编排与反代配置；服务器本地存在未入库的部署套件（`docs/deploy/`：nginx / systemd / `部署方案.md`），但不随仓库分发、无法据此复现。`application.yml` 注释提到的 `application-prod.yml`（`SPRING_PROFILES_ACTIVE=prod`）在 `app/src/main/resources/` 下不存在，生产 profile 的落地方式待确认。
-2. **`jobs/indexer` 门禁阈值**：`quality` / `capacity` / `eval` / `latency` / `human` 五份报告的合格线随数据规模与嵌入额度变化，代码中未固化建议值，暂无文档化判读基准。
-3. **旧索引链路退役计划**：`job` 表中 `type='RAG_INDEX'` 旧队列与 `type='SEARCH_INDEX'` 新链路并存，`--queue` 默认 `both`；下线时间与 `RAG_INDEX` 停止登记时机未在代码或文档中标注。
-4. **测试基线未复核**：本仓库文档中的 Java/Python 测试通过数为带日期的**历史基线**（详见 [`.trellis/spec/backend/index.md`](.trellis/spec/backend/index.md)），本次未重跑测试套件；引用前需按其中命令重新实测。
+1. **`jobs/indexer` 门禁阈值是否合适**：阈值已固化为 `jobs/indexer/gate.py` 的常量（覆盖率 99.5%、MRR@10 0.90、Recall@20 0.85、nDCG@10 0.75、Redis P95 < 250 ms、补齐后 P95 < 500 ms、内存 ≤ 60%），并已列入 [`backend/agent/README.md`](backend/agent/README.md)。开放的是「这些值是否适配当前数据规模」，不是「阈值是多少」。
+2. **旧索引链路退役计划**：`job` 表中 `type='RAG_INDEX'` 旧队列与 `type='SEARCH_INDEX'` 新链路并存，`--queue` 默认 `both`；下线时间与 `RAG_INDEX` 停止登记时机未在代码或文档中标注。
+3. **测试基线未复核**：本仓库文档中的 Java/Python 测试通过数为带日期的**历史基线**（详见 [`.trellis/spec/backend/index.md`](.trellis/spec/backend/index.md)），本次未重跑测试套件；引用前需按其中命令重新实测。
 
-> 已解决并移出本清单：前端三份子包 README 已补建；`importer.pid` / `indexer-remaining.json` 已由 `.gitignore` 覆盖。
+> 已解决并移出本清单：前端三份子包 README 已补建；`importer.pid` / `indexer-remaining.json` 已由 `.gitignore` 覆盖；`docs/deploy/` 部署套件已入库，`application-prod.yml` 确认为故意不建（部署方案 §5.1）。
 
 ---
 

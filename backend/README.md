@@ -227,7 +227,6 @@ A：托管提示词优先读 Redis（键 `agent:prompt:{key}`，启动时加载�
 
 ## 待补充
 
-1. **生产部署形态**：仓库中不存在 Docker Compose、Nginx 或进程守护配置；服务器本地另有未入库的部署套件（`../docs/deploy/`：nginx / systemd / 部署方案.md），但不随仓库分发。business 与 agent 的生产启动方式（JVM 参数、uvicorn worker 数、反向代理）无代码依据。`application.yml` 注释提到的 `application-prod.yml` 在 `app/src/main/resources/` 下不存在，生产 profile 的落地方式待确认。
+1. **`jobs/indexer` 门禁阈值**：阈值已在 `jobs/indexer/gate.py` 固化为常量（覆盖率 99.5%、MRR@10 0.90、Recall@20 0.85、nDCG@10 0.75、Redis P95 < 250 ms、补齐后 P95 < 500 ms、内存 ≤ 60%），并已写入 [`agent/README.md`](agent/README.md)；仍需随数据规模复核的是「这些阈值是否合适」，而非「阈值是多少」。
 2. **MinIO 桶的初始化**：`MINIO_BUCKET`（公开封面）与 `MINIO_RAW_BUCKET`（原始快照私有桶）需预先创建，仓库中无桶策略或生命周期配置脚本，权限设置方式待确认。
 3. **管理端细粒度权限**：`at.admin.superadmin-id` 表明当前以超级管理员 ID 做粗粒度控制，角色与权限矩阵未在代码中形成可文档化的规则。
-4. **`jobs/indexer` 门禁阈值**：五份报告（quality / capacity / eval / latency / human）的合格线随数据规模与嵌入额度变化，代码中未固化建议值。

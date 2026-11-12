@@ -100,4 +100,4 @@ npm run build       # client + admin 产物构建
 ## 待补充
 
 1. **shared 包发布边界**：`@animetracker/shared` 仅供仓内消费，无独立版本与发布流程。
-2. **生产部署形态**：前端构建产物如何由反向代理承载（admin 独立端口 `:8081`）属本地产物（`../docs/deploy/`，未入库），仓库未提供构建与发布编排。
+2. **生产部署形态**：前端构建产物由 nginx 承载（admin 独立端口 `:8081`），部署套件已随仓库跟踪：`../docs/deploy/`（nginx / systemd / 部署方案.md）。构建与发布仍是手工执行，见方案 §0.3。

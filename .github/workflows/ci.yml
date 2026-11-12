@@ -24,6 +24,17 @@ jobs:
       - run: npm run build
         working-directory: frontend
 
+  # 文档事实：声明「某目录未入库」或门禁阈值时，与 git 索引 / gate.py 常量对账。
+  # 只跑一个 node 脚本，不装依赖。
+  doc-facts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/dev/check-doc-facts.mjs
+
   backend-java:
     runs-on: ubuntu-latest
     steps:
