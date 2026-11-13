@@ -54,19 +54,13 @@
 3. **动态 name**：点击时给被点卡片的 `<img>` 设 `viewTransitionName = SUBJECT_COVER_TRANSITION_NAME`，其余卡片不设。
 4. **导航**：通过三条降级路径并按普通左键单击时，`preventDefault()` 后 `navigate(to, { viewTransition: true, flushSync: true })`。
 
-原始改造点：
-
-1. **chunk 预取**：`onMouseEnter` / `onFocus` 时触发 `import('@/pages/SubjectDetail')`（client 侧路径，shared 组件通过 prop 接收预取回调，避免 shared 直接依赖 client 路径）。
-2. **数据预取**：同一事件里调 `queryClient.prefetchQuery({ queryKey: ['subject', subject.id], queryFn: () => subjectsApi.detail(subject.id) })`。
-3. **动态 name**：`onClick` 时给被点卡片的 `<img>` 设置 `style.viewTransitionName = 'cover'`，其余卡片不设置。
-4. **导航选项**：`<Link>` 或 `navigate()` 传入 `viewTransition: true, flushSync: true`，但仅在三条降级路径全部通过时。
-
-`SubjectCard` 没有 `QueryClient` 上下文，需要新增 prop：
+`SubjectCard` 没有 `QueryClient` 上下文，所以 prop 收的是**策略**而不是数据源：
 
 ```ts
-interface Props {
-  subject: SubjectListItem;
-  onPrefetch?: (id: number | string) => void;  // client 侧注入 prefetchQuery
+interface Props { subject: SubjectListItem; transition?: SubjectCardTransition }
+export interface SubjectCardTransition {
+  prefetch?: (id: string) => void;
+  canAnimate?: (id: string) => boolean;
 }
 ```
 
@@ -76,7 +70,7 @@ client 侧在 `SubjectGrid`（`client/src/components/SubjectGrid.tsx:39`）渲�
 
 文件：`client/src/pages/SubjectDetail.tsx:45`
 
-给封面 `<img>` 加 `style={{ viewTransitionName: 'cover' }}`。
+给封面 `<img>` 加 `style={{ viewTransitionName: SUBJECT_COVER_TRANSITION_NAME }}`。
 
 注意：详情页只在数据就绪后渲染封面（`isLoading` 时是骨架），所以 name 只在有图时存在，与卡片侧的动态 name 形成配对。
 
@@ -112,7 +106,7 @@ const shouldTransition =
 
 1. 启动 `:5173`（需真实浏览器，jsdom 不支持 `startViewTransition`）。
 2. 导航到索引页，等待卡片渲染。
-3. 点击一张卡片，在过渡进行中断言 `document.getAnimations().length > 0`。
+3. 点击一张卡片，在过渡窗口内断言 `document.getAnimations()` 里存在 `::view-transition*` 伪元素动画（比 `length > 0` 更紧：页面自带动画不会让它假绿）。
 4. 断言过渡结束后 URL 为 `/subject/:id`。
 
 脚本已接入 `ci.yml` 的 `e2e-browser` job（`CI_STRICT=1`，跳过视为失败）。
@@ -132,7 +126,7 @@ const shouldTransition =
 | 步骤 | 预估 |
 |------|------|
 | `SubjectCard` 改造（prop + 动态 name + 降级守卫） | 30 分钟 |
-| `SubjectGrid` 注入 `onPrefetch` | 10 分钟 |
+| `SubjectGrid` 注入 `transition` 策略 | 10 分钟 |
 | 详情页封面加 name | 5 分钟 |
 | CDP 冒烟脚本 | 30 分钟 |
 | 录屏验收 | 15 分钟 |
@@ -143,11 +137,12 @@ const shouldTransition =
 | 偏差 | 原因 | 落点 |
 |------|------|------|
 | prop 从 `onPrefetch` 改为 `transition: { prefetch, canAnimate }` | 规格 §4.1 要求 shared 不碰 QueryClient，§4.3 又要求缓存判据：把判据也做成注入项，两处才自洽 | `SubjectCard.tsx:26-33`、`use-subject-card-transition.ts` |
-| 新增「无封面不发过渡」守卫 | 没有封面就没有共享元素，发过渡只会得到一次全页交叉淡入，与 §1「不做全站 cross-fade」冲突 | `SubjectCard.tsx:58` |
-| 新增修饰键/中键不接管 | `preventDefault` 会吃掉浏览器「新标签页打开」语义 | `SubjectCard.tsx:55` |
-| `staleTime: 30_000` | 预取数据要活到用户点下去，默认 0 会让 30 秒后的点击重新变骨架 | `use-subject-card-transition.ts:22` |
+| 新增「无封面不发过渡」守卫 | 没有封面就没有共享元素，发过渡只会得到一次全页交叉淡入，与 §1「不做全站 cross-fade」冲突 | `SubjectCard.tsx:59` |
+| 新增修饰键/中键不接管 | `preventDefault` 会吃掉浏览器「新标签页打开」语义 | `SubjectCard.tsx:56` |
+| `staleTime: 30_000` | 预取数据要活到用户点下去，默认 0 会让 30 秒后的点击重新变骨架 | `use-subject-card-transition.ts:21` |
 | 导出 `SUBJECT_COVER_TRANSITION_NAME` | 列表与详情两侧必须同名，硬写字面量两处会漂 | `packages/shared/src/index.ts:8` |
 | 冒烟脚本改用 `_cdp.mjs` 的 `skip()` | 本地 `skipResult()` 恒 `exit 0`，`CI_STRICT=1` 下会把跳过伪装成通过 | `view-transition-smoke.mjs` |
 | 冒烟脚本接入 CI | 规格 §5.2 称其为回归防线；不接 CI 就是永不运行的守卫 | `.github/workflows/ci.yml` `e2e-browser` |
+| `matchMedia` 不存在时按「未要求减少动效」放行 | 该 API 缺失只可能出现在非浏览器环境，此时也没有 `startViewTransition`，第一条守卫已先拦下；放行不改变可达行为 | `SubjectCard.tsx:44` |
 
 未覆盖：「导航是否真的进了 `startViewTransition`」只有真引擎冒烟能验。jsdom 里要复现数据路由的过渡时序，等于测路由库内部，违反「测试只测本项目行为」。改动 `navigate(..., { viewTransition, flushSync })` 后，单测全绿、只有冒烟会红——这是有意的分层，不是缺口。

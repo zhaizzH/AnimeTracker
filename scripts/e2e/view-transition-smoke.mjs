@@ -124,7 +124,9 @@ async function main() {
         await cdp.send('Fetch.continueRequest', { requestId }, sessionId).catch(() => {});
         return;
       }
-      if (/^\/api\/client\/subjects\/[^/]+$/.test(pathname)) prefetches += 1;
+      // 只数条目详情（数字 id）：/subjects/search、/subjects/years 也会命中 [^/]+，
+      // 那样首屏加载就把计数抬起来，hover 门禁恒真。
+      if (/^\/api\/client\/subjects\/\d+$/.test(pathname)) prefetches += 1;
       const [status, contentType, body] = synthesize(request.method, pathname);
       requestLines.push(`${request.method} ${pathname} -> ${status}`);
       await cdp.send('Fetch.fulfillRequest', {
@@ -226,7 +228,11 @@ async function main() {
     await sleep(300);
     await mouseAt('mousePressed');
     await mouseAt('mouseReleased');
-    await page.waitFor(`location.pathname === '/subject/${SUBJECT_ID}'`, 10000);
+    const reachedReduced = await page.waitFor(`location.pathname === '/subject/${SUBJECT_ID}'`, 10000);
+    if (!reachedReduced) {
+      failures.push(`FAIL 减少动效场景没跳转：pathname=${await page.evaluate('location.pathname')}（不跳转时「调用次数不变」无意义）`);
+      return report(failures);
+    }
     const callsAfterReduced = await vtCalls();
     if (callsAfterReduced !== callsBefore) {
       failures.push(`FAIL 减少动效时仍发了过渡：调用次数 ${callsBefore} → ${callsAfterReduced}`);

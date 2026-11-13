@@ -50,6 +50,8 @@ export function SubjectCard({ subject, transition }: Props) {
     : [subject.airDate && subject.airDate.slice(0, 4), subject.eps > 0 && `${subject.eps} 集`].filter(Boolean).join(' · ') || '暂无收录';
 
   const prefetch = () => transition?.prefetch?.(subject.id);
+  // 路由目标只算一次：Link 与手动 navigate 必须同源，否则改路由要改两处。
+  const to = `/subject/${subject.id}`;
 
   const onClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
     // 只接管普通左键单击：组合键与中键保留浏览器语义（新标签页 / 后台标签）
@@ -60,12 +62,12 @@ export function SubjectCard({ subject, transition }: Props) {
     // 先挂名字再导航：旧快照在这一刻抓，导航后本卡片卸载，名字随节点一起消失。
     coverRef.current.style.viewTransitionName = SUBJECT_COVER_TRANSITION_NAME;
     event.preventDefault();
-    navigate(`/subject/${subject.id}`, { viewTransition: true, flushSync: true });
+    navigate(to, { viewTransition: true, flushSync: true });
   };
 
   return (
     <Link
-      to={`/subject/${subject.id}`}
+      to={to}
       style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}
       onClick={onClick}
       onMouseEnter={prefetch}

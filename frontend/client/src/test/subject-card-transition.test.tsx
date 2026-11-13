@@ -21,7 +21,17 @@ const subject: SubjectListItem = {
   score: 8.3, rank: 3, eps: 12, airDate: '2024-01-07', type: 1, airWeekday: 5, collectionTotal: 100,
 };
 
-afterEach(cleanup);
+const restores: Array<() => void> = [];
+/** 登记桩的还原动作，统一在 afterEach 跑：用例中途抛错也不会把桩残留给下一条。 */
+function onCleanup(fn: () => void) {
+  restores.push(fn);
+  return fn;
+}
+
+afterEach(() => {
+  while (restores.length > 0) restores.pop()!();
+  cleanup();
+});
 
 /** 装上 jsdom 缺的 startViewTransition，返回卸载函数。 */
 function stubViewTransition() {
@@ -30,14 +40,14 @@ function stubViewTransition() {
     return { finished: Promise.resolve(), ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), skipTransition() {} };
   });
   Object.defineProperty(document, 'startViewTransition', { configurable: true, writable: true, value: startViewTransition });
-  return () => { delete (document as { startViewTransition?: unknown }).startViewTransition; };
+  return onCleanup(() => { delete (document as { startViewTransition?: unknown }).startViewTransition; });
 }
 
 /** 覆盖 matchMedia，返回还原函数。 */
 function stubReducedMotion(reduce: boolean) {
   const original = window.matchMedia;
   window.matchMedia = ((query: string) => ({ matches: reduce && query.includes('reduce'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
-  return () => { window.matchMedia = original; };
+  return onCleanup(() => { window.matchMedia = original; });
 }
 
 function DetailProbe() {
@@ -75,7 +85,7 @@ describe('SubjectCard 视图过渡', () => {
   });
 
   it('浏览器支持且详情已缓存时，跳转前给封面挂 view-transition-name', async () => {
-    const restore = stubViewTransition();
+    stubViewTransition();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(['subject', subject.id], { ...subject, bangumiId: 1, nsfw: false, tags: [], relations: [], createdAt: '', updatedAt: '' });
     const u = userEvent.setup();
@@ -86,11 +96,10 @@ describe('SubjectCard 视图过渡', () => {
 
     expect(img.style.viewTransitionName).toBe('cover');
     expect(await screen.findByText('详情页')).toBeTruthy();
-    restore();
   });
 
   it('详情不在缓存时不做过渡：flushSync 会把骨架屏渲进动画', async () => {
-    const restore = stubViewTransition();
+    stubViewTransition();
     // 预取已在路上但还没回来——这正是要守的那个竞态
     detail.mockImplementation(() => new Promise(() => {}));
     const u = userEvent.setup();
@@ -102,12 +111,11 @@ describe('SubjectCard 视图过渡', () => {
     expect(img.style.viewTransitionName).toBe('');
     expect(await screen.findByText('详情页')).toBeTruthy();
     detail.mockResolvedValue({});
-    restore();
   });
 
   it('系统要求减少动效时不做过渡', async () => {
-    const restoreVt = stubViewTransition();
-    const restoreRm = stubReducedMotion(true);
+    stubViewTransition();
+    stubReducedMotion(true);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(['subject', subject.id], { ...subject, bangumiId: 1, nsfw: false, tags: [], relations: [], createdAt: '', updatedAt: '' });
     const u = userEvent.setup();
@@ -117,12 +125,10 @@ describe('SubjectCard 视图过渡', () => {
     await u.click(screen.getByText('波奇'));
 
     expect(img.style.viewTransitionName).toBe('');
-    restoreRm();
-    restoreVt();
   });
 
   it('Ctrl+点击不被接管，留给浏览器开新标签页', async () => {
-    const restore = stubViewTransition();
+    stubViewTransition();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(['subject', subject.id], { ...subject, bangumiId: 1, nsfw: false, tags: [], relations: [], createdAt: '', updatedAt: '' });
     const u = userEvent.setup();
@@ -140,7 +146,6 @@ describe('SubjectCard 视图过渡', () => {
     document.removeEventListener('click', spy);
     expect(prevented).toBe(false);
     expect(img.style.viewTransitionName).toBe('');
-    restore();
   });
 
   it('hover 时预取详情数据', async () => {
