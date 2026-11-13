@@ -5,19 +5,20 @@
 ```bash
 cd frontend
 npm run typecheck
+npm run lint
 npm test
 npm run build
 ```
 
 | 层级 | 当前命令/要求 | 适用范围 |
 |---|---|---|
-| CI 强制 | `npm run typecheck` + `npm test` + `npm run build` | 当前 `.github/workflows/ci.yml` 的 `frontend` job（三段顺序跑） |
-| 提交前 | `npm test` 或受影响 workspace 的 Vitest | 普通组件、Hook、API 和状态改动 |
+| CI 强制 | `npm run typecheck` + `npm run lint` + `npm test` + `npm run build` | 当前 `.github/workflows/ci.yml` 的 `frontend` job（四段顺序跑） |
+| 提交前 | `npm test` 或受影响 workspace 的 Vitest；改了组件/Hook 再跑 `npm run lint` | 普通组件、Hook、API 和状态改动 |
 | 交付前 | `npm run build` | 路由、依赖、构建配置或可交付前端变更 |
 
-三者在 CI 里都已强制（`e1aa3142` 补上 test 与 build；此前本文曾写「CI 未强制 Vitest 和 build」，与事实相反，2026-10-30 核实纠正）。
-项目没有 lint/format script，不能假设存在额外前端静态检查（后端 Python 侧有 ruff，在 CI 的 `backend-python` job 单独一步）。
-**本地没有 pre-commit hook**：门禁只在 push/PR 时触发，提交前须自己跑上述命令。
+四者在 CI 里都已强制（`e1aa3142` 补上 test 与 build；`adef5482` 接入 ESLint 并补上 lint 步骤；此前本文曾写「CI 未强制 Vitest 和 build」「项目没有 lint/format script」，与事实相反，2026-11-13 核实纠正）。
+前端静态检查就是 `eslint.config.mjs`（flat config，含 `react-hooks` 与 `jsx-a11y` 规则，无 Prettier）；后端 Python 侧另用 ruff，在 CI 的 `backend-python` job 单独一步。
+**本地有 pre-commit hook，但它不管 lint 与测试**：`scripts/hooks/pre-commit` 已安装为 `.git/hooks/pre-commit`（本机实测与仓库副本逐字节一致），只拦「构建产物被暂存」与「单次提交超 5000 行」两类事故。lint/测试的门禁仍只在 CI，提交前须自己跑上述命令。安装方式与它拦什么见 `docs/agents/local-env.md`。
 
 ## 测试现状
 
@@ -31,6 +32,7 @@ find frontend -name '*.test.*' -not -path '*/node_modules/*' | wc -l   # 测试�
 - 新增测试文件后**不需要**回来改本文档；本文档只记口径与约定，不记清单。
 - admin 曾只有 `src/guards.test.tsx` 一个测试（覆盖 `RequireAdmin` 的未登录跳转、非管理员拒绝和管理员放行）；重建后各页与 `AdminLayout` 均已有测试。
 - Vitest 使用 jsdom；浏览器能力 shim 内联在 `client/src/test/setup.ts`（`matchMedia` 等），不是独立文件。
+- **jsdom 测不了 @tanstack/react-router 数据模式的视图过渡时序**：`createMemoryRouter` + `RouterProvider` 下过渡流程会卡在路由库内部时序上（要复现就是测路由库本身）。「导航是否真进了 `document.startViewTransition`」交给 `scripts/e2e/view-transition-smoke.mjs` 在真引擎里断言；单测只守「本项目要不要发过渡」的决策。
 - admin 的 `vitest.setup.ts` 已注册 `@testing-library/jest-dom/vitest`，并补齐 radix-ui 在 jsdom 下必需的最小 polyfill（`hasPointerCapture`/`setPointerCapture`/`releasePointerCapture`/`scrollIntoView` 与 `ResizeObserver`）。新增用到 radix 原语的测试直接复用，不要重复定义。
 - 测试中 mock 的查询必须在 `render` 之前完成赋值：多数页面在首次 effect 就会取数，render 后再改 mock 不会触发重取。
 - **否定断言前先建立正向基线**：`expect(x).not.toBe(...)` 只有在用例自己把 `x` 置成期望的正向状态后才有意义，否则测的是 `beforeEach` 的复位值而不是被测行为——写出来就是恒红（本仓实际发生过一次：store 在 `beforeEach` 被复位成 `unauthenticated`，断言「刷新失败不应登出」因此永远失败，与实现无关）。
