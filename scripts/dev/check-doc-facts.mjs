@@ -2,11 +2,17 @@
 /**
  * 文档事实检查：文档里能被仓库证伪的断言，必须与仓库一致。
  *
- * 只查两类机械事实，判断类内容仍留给审查：
+ * 只查三类机械事实，判断类内容仍留给审查：
  * 1. 「某个目录未入库 / 不入版本控制」——该目录若已被 git 跟踪，断言就是假的。
  * 2. 索引门禁阈值——`gate.py` 的常量必须出现在 `backend/agent/README.md` 的同一行。
+ * 3. 「仓库没有 <script>」「没有 pre-commit hook」——仓库里有，断言就是假的。
+ *    这类假事实最贵：实现阶段的 agent 读到「没有 lint」「没有 hook」会直接跳过检查。
+ *    判据只看**仓库里有什么**（package.json 的 scripts、`scripts/hooks/pre-commit` 是否入库），
+ *    不看本机是否安装，否则 CI 与本地跑出不同结论。
+ *    句子里的「…」按引用处理，不算断言（用来记录「此前曾写…」）。
  *
  * 退出码：全部一致 0，有漂移 1。
+ * 自查：往任一文档里写一句「项目没有 lint script」，应退出 1 并指出 file:line。
  * 用法：node scripts/dev/check-doc-facts.mjs
  */
 import { execFileSync } from 'node:child_process';
@@ -59,6 +65,50 @@ if (trackedSet.has(gatePath) && trackedSet.has(gateDoc)) {
     const documented = docLines.some((line) => line.includes(name) && line.includes(value));
     if (!documented) violations.push(`${gateDoc} 缺少门禁常量 ${name} = ${value}`);
   }
+}
+
+// ── 3.「仓库没有 X」断言 ────────────────────────────────────────────────
+// 句子里的「…」是引用（记录历史表述），不参与断言。
+const stripQuoted = (line) => line.replace(/「[^」]*」/g, '');
+// 「没有 lint script / 没有 lint 脚本 / 不提供 test 脚本 / 未强制 npm run lint」
+const ABSENT_SCRIPT = /(?:没有|不提供|未提供)\s*`?([a-z][a-z:]*)\s*`?\s*(?:script|脚本)|(?:未强制|不强制)\s*`?npm run ([a-z][a-z:]*)`?/g;
+// 「没有 pre-commit hook / 未安装 pre-commit」
+const ABSENT_HOOK = /(?:没有|未安装|不存在|不带)\s*`?pre-commit`?/;
+
+const scriptNames = new Set();
+for (const file of tracked) {
+  if (!/(^|\/)package\.json$/.test(file)) continue;
+  let pkg;
+  try {
+    pkg = JSON.parse(readFileSync(join(repo, file), 'utf8'));
+  } catch {
+    continue; // 非法 JSON 不归本检查管，报了会稀释真信号
+  }
+  for (const name of Object.keys(pkg.scripts ?? {})) scriptNames.add(name);
+}
+const hookTracked = trackedSet.has('scripts/hooks/pre-commit');
+
+for (const file of docs) {
+  const lines = readFileSync(join(repo, file), 'utf8').split('\n');
+  // 代码块里的内容是实现示例，不是文档对仓库的断言。
+  let inFence = false;
+  lines.forEach((raw, index) => {
+    if (/^\s*```/.test(raw)) {
+      inFence = !inFence;
+      return;
+    }
+    if (inFence) return;
+    const line = stripQuoted(raw);
+    for (const match of line.matchAll(ABSENT_SCRIPT)) {
+      const name = match[1] ?? match[2];
+      if (scriptNames.has(name)) {
+        violations.push(`${file}:${index + 1} 断言没有 ${name} script，但仓库 package.json 里存在`);
+      }
+    }
+    if (hookTracked && ABSENT_HOOK.test(line)) {
+      violations.push(`${file}:${index + 1} 断言没有 pre-commit hook，但 scripts/hooks/pre-commit 已入库`);
+    }
+  });
 }
 
 if (violations.length > 0) {
