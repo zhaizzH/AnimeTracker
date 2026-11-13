@@ -11,6 +11,7 @@
 - **接口对接**：用 `spec/openapi.yaml` 查看 business 对外 REST 接口的请求与响应结构。
 - **后端开发**：用 [`../.trellis/spec/backend/`](../.trellis/spec/backend/index.md)（错误拦截、统一响应、注释规范等编码规范已统一收敛至此）。
 - **了解项目演进**：用 `retrospective/` 回溯设计决策；长期架构决策见 [`../.trellis/spec/adr/`](../.trellis/spec/adr/README.md)。
+- **实施已定方案**：用 `design/` 看单个特性的前后端设计（决策、降级路径、验收口径）；任务级规划仍走 `.trellis/tasks/`。
 
 ---
 
@@ -20,12 +21,13 @@
 |------|------|-----------------|
 | [`database/`](database/) | 数据库脚本：`db-schema.sql`（完整建表）；**不提供版本化前向迁移** | 是 |
 | [`spec/`](spec/) | API 规范：[`openapi.yaml`](spec/openapi.yaml)（OpenAPI 3.0 接口定义，共 69 个路径） | 是 |
+| [`design/`](design/) | 单特性设计文档（如 [`view-transition-morph.md`](design/view-transition-morph.md)）：范围、选型、降级路径、验收口径、实施后的偏差 | 是 |
 | [`retrospective/`](retrospective/) | 项目复盘：[`项目复盘.md`](retrospective/项目复盘.md) | 是 |
 | `deploy/` | 部署套件：nginx 反代、systemd 单元、`部署方案.md`、env 生成与导入后处理脚本 | **否**（已被 `.gitignore` 忽略，本机保留） |
 | `superpowers/` | 规划文档：`handoff/`（交接说明）、`plans/`（实施计划）、`specs/`（设计文档），按日期命名 | **否**（已被 `.gitignore` 忽略） |
 | `api/` | 第三方 Bangumi API 文档（独立 Git 仓库，非本项目源码） | **否**（已被 `.gitignore` 忽略） |
 
-> 纳入版本控制的是 `database/`、`spec/`、`retrospective/` 三项；`api/`、`superpowers/`、`deploy/` 为本地未入库产物。历史上提到的 `conventions/`、`architecture/`（模块边界与 ADR）、`test/` 目录在当前代码树中不存在，相关链接已移除：后端编码规范并入 `../.trellis/spec/backend/`，架构决策并入 [`../.trellis/spec/adr/`](../.trellis/spec/adr/README.md)。模块边界约束现已由 `backend/business/app/src/test/java/top/zhaizz/app/architecture/ArchitectureBoundaryTest.java` 以 ArchUnit 落地强制。
+> 纳入版本控制的是 `database/`、`spec/`、`design/`、`retrospective/` 四项；`api/`、`superpowers/`、`deploy/` 为本地未入库产物。历史上提到的 `conventions/`、`architecture/`（模块边界与 ADR）、`test/` 目录在当前代码树中不存在，相关链接已移除：后端编码规范并入 `../.trellis/spec/backend/`，架构决策并入 [`../.trellis/spec/adr/`](../.trellis/spec/adr/README.md)。模块边界约束现已由 `backend/business/app/src/test/java/top/zhaizz/app/architecture/ArchitectureBoundaryTest.java` 以 ArchUnit 落地强制。
 
 ---
 

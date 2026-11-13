@@ -2,6 +2,13 @@
 /**
  * 真浏览器冒烟的共用件：启动 Chrome、极简 CDP 客户端、页面工具。
  * 只放两个以上脚本都要用的东西；场景断言留在各自的 smoke 脚本里。
+ *
+ * 写新脚本前先知道的两件环境事实：
+ * 1. `--headless=new` 的 Chrome 默认报 `prefers-reduced-motion: reduce`。任何以
+ *    `matchMedia` 为守卫的特性（动效、过渡）在默认环境下会走降级分支。
+ *    要验正向路径，必须用 `Emulation.setEmulatedMedia` 显式指定该特性，别信环境默认值。
+ * 2. 服务端一律用 `Fetch` 域合成（见各脚本的 `synthesize()`）；被测的是客户端链路，
+ *    不依赖真后端。合成体用 `no-store`，避免浏览器缓存把断言伪装成通过。
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
