@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AgentChat from './AgentChat';
 
@@ -83,6 +83,20 @@ describe('AgentChat', () => {
     expect(btn).toBeEnabled();
     await u.click(btn);
     expect(send).toHaveBeenCalledWith('hi');
+  });
+
+  it('输入法组合中的 Enter 不发送，组合结束后的 Enter 才发送', async () => {
+    const u = userEvent.setup();
+    renderChat();
+    const input = screen.getByLabelText('输入消息');
+    await u.type(input, 'ni');
+
+    // 中文输入法选词时的回车：isComposing 为 true，不能当作发送
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(send).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(send).toHaveBeenCalledWith('ni');
   });
 
   it('流式中禁用输入、显示停止按钮，点击调用 stop', async () => {

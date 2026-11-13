@@ -149,7 +149,7 @@ export default function AgentChat() {
             aria-label="输入消息"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
             disabled={!ready || !activeId || streaming}
           />
           <Button
