@@ -15,7 +15,7 @@
  * 退出码：通过 0、断言失败 1、跳过（无 Chrome / 服务未起 / Node 太旧 / 引擎无该 API）0。
  * 用法：node scripts/e2e/view-transition-smoke.mjs [--headed]
  */
-import { Cdp, findChrome, launchChrome, openPage, sleep, textOf } from './_cdp.mjs';
+import { Cdp, findChrome, launchChrome, openPage, skip, sleep, textOf } from './_cdp.mjs';
 
 const BASE = 'http://localhost:5173';
 const HEADED = process.argv.includes('--headed');
@@ -36,6 +36,10 @@ const DETAIL = {
   ...SUBJECT, bangumiId: 1, nsfw: false, tags: [], relations: [],
   summary: '简介', createdAt: '2024-01-01T00:00:00', updatedAt: '2024-01-01T00:00:00',
 };
+// 无封面条目：没有共享元素，过渡只会退化成全页交叉淡入，该走普通导航。
+const NO_IMAGE_ID = '43';
+const NO_IMAGE = { ...SUBJECT, id: NO_IMAGE_ID, nameCn: '无封面条目', name: 'No Cover', image: null };
+const NO_IMAGE_DETAIL = { ...NO_IMAGE, bangumiId: 2, nsfw: false, tags: [], relations: [], summary: '简介', createdAt: '2024-01-01T00:00:00', updatedAt: '2024-01-01T00:00:00' };
 
 const log = (msg) => process.stdout.write(`${msg}\n`);
 
@@ -54,10 +58,12 @@ function synthesize(method, pathname) {
   if (pathname === '/api/client/tags') return [200, 'application/json', json([])];
   if (pathname === '/api/client/subjects/years') return [200, 'application/json', json([2024])];
   if (pathname === '/api/client/subjects/search') {
-    return [200, 'application/json', json({ content: [SUBJECT], total: 1, page: 1, size: 24 })];
+    return [200, 'application/json', json({ content: [SUBJECT, NO_IMAGE], total: 2, page: 1, size: 24 })];
   }
   if (pathname === `/api/client/subjects/${SUBJECT_ID}`) return [200, 'application/json', json(DETAIL)];
   if (pathname === `/api/client/subjects/${SUBJECT_ID}/episodes`) return [200, 'application/json', json([])];
+  if (pathname === `/api/client/subjects/${NO_IMAGE_ID}`) return [200, 'application/json', json(NO_IMAGE_DETAIL)];
+  if (pathname === `/api/client/subjects/${NO_IMAGE_ID}/episodes`) return [200, 'application/json', json([])];
   // 其它 client 端点不参与断言，给个空成功体避免把页面困在错误态。
   return [200, 'application/json', json(null)];
 }
@@ -85,14 +91,14 @@ const SPY = `(() => {
 // ── 主流程 ──────────────────────────────────────────────────────────────
 
 async function main() {
-  if (typeof WebSocket !== 'function') return skipResult(`Node ${process.version} 没有全局 WebSocket（需要 ≥22）`);
+  if (typeof WebSocket !== 'function') return skip(`Node ${process.version} 没有全局 WebSocket（需要 ≥22）`);
   const chrome = findChrome();
-  if (!chrome) return skipResult('没有找到 Chrome（可设 CHROME_PATH）');
+  if (!chrome) return skip('没有找到 Chrome（可设 CHROME_PATH）');
 
   try {
     await fetch(`${BASE}/`, { signal: AbortSignal.timeout(1500) });
   } catch {
-    return skipResult(`${BASE} 未启动 → 先跑 cd frontend && npm run dev:client`);
+    return skip(`${BASE} 未启动 → 先跑 cd frontend && npm run dev:client`);
   }
 
   const { wsUrl, cleanup } = await launchChrome(chrome, { headed: HEADED });
@@ -118,7 +124,7 @@ async function main() {
         await cdp.send('Fetch.continueRequest', { requestId }, sessionId).catch(() => {});
         return;
       }
-      if (pathname === `/api/client/subjects/${SUBJECT_ID}`) prefetches += 1;
+      if (/^\/api\/client\/subjects\/[^/]+$/.test(pathname)) prefetches += 1;
       const [status, contentType, body] = synthesize(request.method, pathname);
       requestLines.push(`${request.method} ${pathname} -> ${status}`);
       await cdp.send('Fetch.fulfillRequest', {
@@ -141,6 +147,13 @@ async function main() {
     await cdp.send('Page.navigate', { url: `${BASE}/anime` }, sessionId);
 
     const failures = [];
+    /** window.__vt 在整页刷新后会丢：那本身就是失败信号（说明链接走了文档导航）。 */
+    const vtCalls = async () => page.evaluate('window.__vt?.calls ?? -1');
+    const assertNoReload = async (stage) => {
+      if ((await vtCalls()) !== -1) return true;
+      failures.push(`FAIL 页面在「${stage}」阶段发生了整页刷新：过渡守卫没拦住浏览器默认导航`);
+      return false;
+    };
     const CARD = `a[href="/subject/${SUBJECT_ID}"]`;
     if (!(await page.waitFor(`!!document.querySelector('${CARD}')`, 30000))) {
       failures.push(`FAIL 列表卡片没出现：/anime 30s 内没有 ${CARD}（AuthGate 或 search 合成失败）`);
@@ -148,7 +161,7 @@ async function main() {
     }
 
     const spy = await page.evaluate(SPY);
-    if (spy === 'no-api') return skipResult('这个 Chrome 没有 document.startViewTransition（需要 Chrome ≥111）');
+    if (spy === 'no-api') return skip('这个 Chrome 没有 document.startViewTransition（需要 Chrome ≥111）');
 
     /** 卡片中心坐标：hover 与 click 打在同一点。 */
     const cardBox = () => page.evaluate(`(() => {
@@ -206,23 +219,48 @@ async function main() {
       return report(failures);
     }
     await setReducedMotion(true);
-    const callsBefore = await page.evaluate('window.__vt.calls');
+    if (!(await assertNoReload('减少动效'))) return report(failures);
+    const callsBefore = await vtCalls();
     await mouseAt('mouseMoved');
     await waitPrefetch(5000);
     await sleep(300);
     await mouseAt('mousePressed');
     await mouseAt('mouseReleased');
     await page.waitFor(`location.pathname === '/subject/${SUBJECT_ID}'`, 10000);
-    const callsAfterReduced = await page.evaluate('window.__vt.calls');
+    const callsAfterReduced = await vtCalls();
     if (callsAfterReduced !== callsBefore) {
       failures.push(`FAIL 减少动效时仍发了过渡：调用次数 ${callsBefore} → ${callsAfterReduced}`);
     }
     await setReducedMotion(false);
 
+    // ── 场景 3：无封面卡片 → 没有共享元素，不该发过渡 ─────────────────
+    await page.evaluate('history.back()');
+    if (!(await page.waitFor(`!!document.querySelector('a[href="/subject/${NO_IMAGE_ID}"]')`, 10000))) {
+      failures.push('FAIL 后退没回到列表（无封面场景）');
+      return report(failures);
+    }
+    if (!(await assertNoReload('无封面卡片'))) return report(failures);
+    const callsBeforeNoCover = await vtCalls();
+    const box2 = await page.evaluate(`(() => {
+      const r = document.querySelector('a[href="/subject/${NO_IMAGE_ID}"]').getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    })()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box2.x, y: box2.y, button: 'left', clickCount: 1 }, sessionId);
+    await sleep(800);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box2.x, y: box2.y, button: 'left', clickCount: 1 }, sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box2.x, y: box2.y, button: 'left', clickCount: 1 }, sessionId);
+    const reachedNoCover = await page.waitFor(`location.pathname === '/subject/${NO_IMAGE_ID}'`, 10000);
+    const callsAfterNoCover = await vtCalls();
+    if (!reachedNoCover) failures.push(`FAIL 无封面卡片没跳转：pathname=${await page.evaluate('location.pathname')}`);
+    if (callsAfterNoCover !== callsBeforeNoCover) {
+      failures.push(`FAIL 无封面卡片仍发了过渡：调用次数 ${callsBeforeNoCover} → ${callsAfterNoCover}`);
+    }
+
     if (failures.length === 0) {
       log(`  过渡调用     = ${afterTransition.calls} 次，::view-transition 动画 ${afterTransition.seen} 条`);
       log(`  详情封面名   = cover`);
       log(`  减少动效     = 调用次数保持 ${callsBefore}`);
+      log(`  无封面卡片   = 调用次数保持 ${callsBeforeNoCover}`);
       log(`  合成请求     = ${requestLines.length} 条`);
     }
     return report(failures);
@@ -232,14 +270,9 @@ async function main() {
   }
 }
 
-function skipResult(reason) {
-  log(`SKIP ${reason}`);
-  return 0;
-}
-
 function report(failures) {
   if (failures.length === 0) {
-    log('PASS 过渡发生 + 减少动效降级生效');
+    log('PASS 过渡发生 + 两条降级路径都不发过渡');
     return 0;
   }
   for (const line of failures) log(line);

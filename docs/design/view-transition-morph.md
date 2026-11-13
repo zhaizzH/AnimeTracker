@@ -1,6 +1,7 @@
 # 列表封面 → 详情封面 morph 动效方案
 
-> 状态：方案已定，待实施。本文档是唯一事实源，实施时以本文档为准。
+> 状态：已实施（commit 0a4b92e5，两轴审查后的修正见 §8）。本文档是唯一事实源；
+> 实施与本文档不一致的地方，以 §8「实施后的偏差」为准。
 
 ## 1. 范围
 
@@ -23,7 +24,7 @@
 |------|------|------|
 | 动效机制 | React Router `viewTransition` + 显式 `flushSync` | 路由库对齐导航提交与截图时机；POP（浏览器后退）自动继承过渡（`chunk-62JRHF6Z.mjs:1767`） |
 | `flushSync` 路径 | 显式传入 | 默认 `startTransition` 路径截图时机不受控，可能截到骨架屏；`flushSync` 强制同步渲染，截图时机确定 |
-| 预取 | chunk 手动 `import()` + `queryClient.prefetchQuery` | React Router 的 `<Link prefetch>` 在 declarative 模式下抛错（`useFrameworkContext` 要求 `HydratedRouter`，本项目用 `RouterProvider`） |
+| 预取 | chunk 手动 `import()` + `queryClient.prefetchQuery` | React Router 的 `<Link prefetch>` 在 data 模式下也抛错：它走 `PrefetchPageLinks → useFrameworkContext`，只在 framework 模式（`HydratedRouter`）下存在，本项目是 `createBrowserRouter` + `RouterProvider`，没有 `FrameworkContext` |
 | 共享元素 name | 点击时动态设置，仅被点的那张卡片 | 同屏 24 张卡片，常驻 name 会建 24 个伪元素树；浏览器要求同屏 name 唯一 |
 | CSS 定制 | 不定制，用浏览器默认 `::view-transition-group` 行为 | 默认就是位移 + 缩放，满足需求 |
 | 图片预取 | 不做 | 列表页 `<img>` 与详情页 `<img>` 同 URL，浏览器缓存复用 |
@@ -46,13 +47,14 @@
 
 文件：`packages/shared/src/components/SubjectCard.tsx`
 
-当前状态（第 22 行）：
-
-```tsx
-<Link to={`/subject/${subject.id}`} style={{ display: 'block', ... }}>
-```
-
 改造点：
+
+1. **策略 prop**：`transition?: SubjectCardTransition`，形状为 `{ prefetch?(id), canAnimate?(id) }`。shared 包不引 `react-query`，预取什么、缓存里有没有都由 client 侧注入。
+2. **chunk 与数据预取**：`onMouseEnter` / `onFocus` 调 `transition.prefetch(id)`（client 实现在 `client/src/hooks/use-subject-card-transition.ts`）。
+3. **动态 name**：点击时给被点卡片的 `<img>` 设 `viewTransitionName = SUBJECT_COVER_TRANSITION_NAME`，其余卡片不设。
+4. **导航**：通过三条降级路径并按普通左键单击时，`preventDefault()` 后 `navigate(to, { viewTransition: true, flushSync: true })`。
+
+原始改造点：
 
 1. **chunk 预取**：`onMouseEnter` / `onFocus` 时触发 `import('@/pages/SubjectDetail')`（client 侧路径，shared 组件通过 prop 接收预取回调，避免 shared 直接依赖 client 路径）。
 2. **数据预取**：同一事件里调 `queryClient.prefetchQuery({ queryKey: ['subject', subject.id], queryFn: () => subjectsApi.detail(subject.id) })`。
@@ -68,11 +70,11 @@ interface Props {
 }
 ```
 
-client 侧在 `SubjectGrid`（`client/src/components/SubjectGrid.tsx:33`）渲染 `SubjectCard` 时注入 `onPrefetch`。
+client 侧在 `SubjectGrid`（`client/src/components/SubjectGrid.tsx:39`）渲染 `SubjectCard` 时注入整个 `transition` 策略。
 
 ### 4.2 详情页封面改造
 
-文件：`client/src/pages/SubjectDetail.tsx:43`
+文件：`client/src/pages/SubjectDetail.tsx:45`
 
 给封面 `<img>` 加 `style={{ viewTransitionName: 'cover' }}`。
 
@@ -80,7 +82,7 @@ client 侧在 `SubjectGrid`（`client/src/components/SubjectGrid.tsx:33`）渲�
 
 ### 4.3 降级守卫
 
-在 `SubjectCard` 的点击处理器里，三条降级路径按顺序检查：
+前两条在 `SubjectCard.browserCanAnimate()`（浏览器能力 + 动效偏好），第三条由 client 注入的 `transition.canAnimate` 提供（缓存判据）。三条全过才发过渡：
 
 ```ts
 const shouldTransition =
@@ -113,7 +115,8 @@ const shouldTransition =
 3. 点击一张卡片，在过渡进行中断言 `document.getAnimations().length > 0`。
 4. 断言过渡结束后 URL 为 `/subject/:id`。
 
-CI 无头浏览器若不支持 `startViewTransition`，该文件可单独跳过，不影响其他冒烟。
+脚本已接入 `ci.yml` 的 `e2e-browser` job（`CI_STRICT=1`，跳过视为失败）。
+脚本显式用 `Emulation.setEmulatedMedia` 指定 `prefers-reduced-motion`：`--headless=new` 的 Chrome 默认报 `reduce`，靠环境默认值会让正向场景假红。
 
 ## 6. 风险与已知限制
 
@@ -134,3 +137,17 @@ CI 无头浏览器若不支持 `startViewTransition`，该文件可单独跳过�
 | CDP 冒烟脚本 | 30 分钟 |
 | 录屏验收 | 15 分钟 |
 | **合计** | **约 1.5 小时** |
+
+## 8. 实施后的偏差（两轴审查结论）
+
+| 偏差 | 原因 | 落点 |
+|------|------|------|
+| prop 从 `onPrefetch` 改为 `transition: { prefetch, canAnimate }` | 规格 §4.1 要求 shared 不碰 QueryClient，§4.3 又要求缓存判据：把判据也做成注入项，两处才自洽 | `SubjectCard.tsx:26-33`、`use-subject-card-transition.ts` |
+| 新增「无封面不发过渡」守卫 | 没有封面就没有共享元素，发过渡只会得到一次全页交叉淡入，与 §1「不做全站 cross-fade」冲突 | `SubjectCard.tsx:58` |
+| 新增修饰键/中键不接管 | `preventDefault` 会吃掉浏览器「新标签页打开」语义 | `SubjectCard.tsx:55` |
+| `staleTime: 30_000` | 预取数据要活到用户点下去，默认 0 会让 30 秒后的点击重新变骨架 | `use-subject-card-transition.ts:22` |
+| 导出 `SUBJECT_COVER_TRANSITION_NAME` | 列表与详情两侧必须同名，硬写字面量两处会漂 | `packages/shared/src/index.ts:8` |
+| 冒烟脚本改用 `_cdp.mjs` 的 `skip()` | 本地 `skipResult()` 恒 `exit 0`，`CI_STRICT=1` 下会把跳过伪装成通过 | `view-transition-smoke.mjs` |
+| 冒烟脚本接入 CI | 规格 §5.2 称其为回归防线；不接 CI 就是永不运行的守卫 | `.github/workflows/ci.yml` `e2e-browser` |
+
+未覆盖：「导航是否真的进了 `startViewTransition`」只有真引擎冒烟能验。jsdom 里要复现数据路由的过渡时序，等于测路由库内部，违反「测试只测本项目行为」。改动 `navigate(..., { viewTransition, flushSync })` 后，单测全绿、只有冒烟会红——这是有意的分层，不是缺口。

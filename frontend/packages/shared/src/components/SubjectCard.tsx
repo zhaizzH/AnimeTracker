@@ -55,8 +55,10 @@ export function SubjectCard({ subject, transition }: Props) {
     // 只接管普通左键单击：组合键与中键保留浏览器语义（新标签页 / 后台标签）
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (!browserCanAnimate() || transition?.canAnimate?.(subject.id) !== true) return;
+    // 没有封面就没有共享元素，发过渡只会得到一次全页交叉淡入：直接走普通导航。
+    if (!coverRef.current) return;
     // 先挂名字再导航：旧快照在这一刻抓，导航后本卡片卸载，名字随节点一起消失。
-    if (coverRef.current) coverRef.current.style.viewTransitionName = SUBJECT_COVER_TRANSITION_NAME;
+    coverRef.current.style.viewTransitionName = SUBJECT_COVER_TRANSITION_NAME;
     event.preventDefault();
     navigate(`/subject/${subject.id}`, { viewTransition: true, flushSync: true });
   };

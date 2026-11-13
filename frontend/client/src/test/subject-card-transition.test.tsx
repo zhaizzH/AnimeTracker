@@ -61,6 +61,9 @@ function renderGrid(ui: ReactNode, qc = new QueryClient({ defaultOptions: { quer
 /** 卡片封面：卡片里唯一的 img。导航后节点已卸载，但引用仍可读内联样式。 */
 const cover = () => screen.getByRole('img') as HTMLImageElement;
 
+// 「导航是否真的进了 startViewTransition」不在 jsdom 验：那要复现数据路由的内部时序，
+// 测的是路由库实现而不是本项目行为。它由 scripts/e2e/view-transition-smoke.mjs 在真引擎里断言。
+
 describe('SubjectCard 视图过渡', () => {
   it('没有过渡条件时，点击卡片照常跳到详情', async () => {
     const u = userEvent.setup();
@@ -158,8 +161,18 @@ describe('SubjectCard 视图过渡', () => {
     expect(await screen.findByText('详情页')).toBeTruthy();
   });
 
-  it('详情页封面常驻同一个过渡名，与列表侧配对', async () => {
-    detail.mockResolvedValue({
+  it('卡片没有封面图时照样能点进详情（只是不发过渡）', async () => {
+    const u = userEvent.setup();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(['subject', subject.id], { ...subject, bangumiId: 1, nsfw: false, tags: [], relations: [], createdAt: '', updatedAt: '' });
+    renderGrid(<SubjectGrid items={[{ ...subject, image: null }]} />, qc);
+
+    await u.click(screen.getByText('波奇'));
+
+    expect(await screen.findByText('详情页')).toBeTruthy();
+  });
+
+  it('详情页封面常驻同一个过渡名，与列表侧配对', async () => {    detail.mockResolvedValue({
       ...subject, bangumiId: 1, nsfw: false, tags: [], relations: [], summary: '简介',
       createdAt: '2024-01-01T00:00:00', updatedAt: '2024-01-01T00:00:00',
     });
