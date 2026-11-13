@@ -2,6 +2,7 @@ import { SubjectCard } from '@shared';
 import type { SubjectListItem } from '@shared';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
+import { useSubjectCardTransition } from '@/hooks/use-subject-card-transition';
 
 interface Props {
   items: SubjectListItem[]; loading?: boolean; emptyText?: string;
@@ -10,6 +11,8 @@ interface Props {
 }
 
 export function SubjectGrid({ items, loading, emptyText = '暂无数据', total, page, size, onPageChange }: Props) {
+  // 卡片 → 详情的过渡策略（预取 + 缓存判据）留在 client 侧，shared 只负责触发时机。
+  const transition = useSubjectCardTransition();
   if (loading) {
     // 卡片形状骨架：与加载后布局一致，消除「窄→宽」跳动
     const count = size && size > 0 ? Math.min(size, 12) : 12;
@@ -33,7 +36,7 @@ export function SubjectGrid({ items, loading, emptyText = '暂无数据', total,
       <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5">
         {items.map((s) => (
           <div key={s.id} className="rounded-xl border bg-card p-2.5 transition hover:-translate-y-1 hover:border-ring">
-            <SubjectCard subject={s} />
+            <SubjectCard subject={s} transition={transition} />
           </div>
         ))}
       </div>

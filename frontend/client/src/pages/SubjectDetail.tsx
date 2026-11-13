@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
-import { SubjectCard, subjectsApi } from '@shared';
+import { SubjectCard, SUBJECT_COVER_TRANSITION_NAME, subjectsApi } from '@shared';
 import { CollectionActions } from '@/components/CollectionActions';
 import { SubjectInfoCards } from '@/components/subject-info-cards';
 import { tagChipClass } from '@/components/TagChip';
@@ -42,7 +42,7 @@ export default function SubjectDetail() {
           <div className="md:sticky md:top-20">
             <div className="aspect-[3/4] overflow-hidden rounded-lg bg-muted">
               {sub.image
-                ? <img src={sub.image} alt={sub.nameCn ?? sub.name} className="size-full object-cover" />
+                ? <img src={sub.image} alt={sub.nameCn ?? sub.name} className="size-full object-cover" style={{ viewTransitionName: SUBJECT_COVER_TRANSITION_NAME }} />
                 : <div className="flex h-full items-center justify-center text-sm text-muted-foreground">暂无封面</div>}
             </div>
             <div className="mt-4"><CollectionActions subjectId={sub.id} eps={sub.eps} /></div>
