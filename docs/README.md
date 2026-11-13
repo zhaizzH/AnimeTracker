@@ -21,11 +21,11 @@
 | [`database/`](database/) | 数据库脚本：`db-schema.sql`（完整建表）；**不提供版本化前向迁移** | 是 |
 | [`spec/`](spec/) | API 规范：[`openapi.yaml`](spec/openapi.yaml)（OpenAPI 3.0 接口定义，共 69 个路径） | 是 |
 | [`retrospective/`](retrospective/) | 项目复盘：[`项目复盘.md`](retrospective/项目复盘.md) | 是 |
-| [`deploy/`](deploy/) | 部署套件：nginx 反代、systemd 单元、`部署方案.md`、env 生成与导入后处理脚本 | 是（2026-10-30 起，IP/路径已参数化） |
+| `deploy/` | 部署套件：nginx 反代、systemd 单元、`部署方案.md`、env 生成与导入后处理脚本 | **否**（已被 `.gitignore` 忽略，本机保留） |
 | `superpowers/` | 规划文档：`handoff/`（交接说明）、`plans/`（实施计划）、`specs/`（设计文档），按日期命名 | **否**（已被 `.gitignore` 忽略） |
 | `api/` | 第三方 Bangumi API 文档（独立 Git 仓库，非本项目源码） | **否**（已被 `.gitignore` 忽略） |
 
-> 纳入版本控制的是 `database/`、`spec/`、`retrospective/`、`deploy/` 四项；`api/`、`superpowers/` 为本地未入库产物。历史上提到的 `conventions/`、`architecture/`（模块边界与 ADR）、`test/` 目录在当前代码树中不存在，相关链接已移除：后端编码规范并入 `../.trellis/spec/backend/`，架构决策并入 [`../.trellis/spec/adr/`](../.trellis/spec/adr/README.md)。模块边界约束现已由 `backend/business/app/src/test/java/top/zhaizz/app/architecture/ArchitectureBoundaryTest.java` 以 ArchUnit 落地强制。
+> 纳入版本控制的是 `database/`、`spec/`、`retrospective/` 三项；`api/`、`superpowers/`、`deploy/` 为本地未入库产物。历史上提到的 `conventions/`、`architecture/`（模块边界与 ADR）、`test/` 目录在当前代码树中不存在，相关链接已移除：后端编码规范并入 `../.trellis/spec/backend/`，架构决策并入 [`../.trellis/spec/adr/`](../.trellis/spec/adr/README.md)。模块边界约束现已由 `backend/business/app/src/test/java/top/zhaizz/app/architecture/ArchitectureBoundaryTest.java` 以 ArchUnit 落地强制。
 
 ---
 
@@ -210,7 +210,7 @@ A：查 `search_index_release` 中的激活版本，并确认 `search_document` 
 | [`spec/openapi.yaml`](spec/openapi.yaml) | `backend/business` 的 Controller 层 |
 | [`../.trellis/spec/backend/`](../.trellis/spec/backend/index.md) | `backend/business` 与 `backend/agent` 的编码规范 |
 | [`retrospective/`](retrospective/) | 项目级复盘，供全团队参考 |
-| [`deploy/`](deploy/) | 部署套件（nginx / systemd / 部署方案 / env 生成），随仓库分发 |
+| `deploy/` | 部署套件（nginx / systemd / 部署方案 / env 生成），本机保留、不随仓库分发 |
 
 其他入口：
 
@@ -227,5 +227,5 @@ A：查 `search_index_release` 中的激活版本，并确认 `search_document` 
 1. **缺少前向迁移机制**：`database/` 下只有全量 `db-schema.sql`，历史 `migration-002` / `migration-003` 已移除。当前存量库改结构依赖人工 `ALTER` 或整库重建，没有版本化迁移工具，变更记录也无固定归档位置。
 2. **重建流程未脚本化**：备份用户三表 → 全量建库 → 恢复 → full import 这一流程目前只有文档描述，没有可复用的脚本，每次执行靠手工步骤，易漏项。
 3. **接口规范的完整性**：`spec/openapi.yaml` 为手工维护，与 `backend/business` 现有 Controller 的一致性未经自动校验，可能存在遗漏或过期定义。
-4. **部署尚未脚本化**：`deploy/`（nginx、systemd、`部署方案.md`）已入库，但步骤仍是文档里的手工序列，没有一键脚本；构建位置（本地构建 + scp）依赖操作者纪律，未写成 CI 作业。
+4. **部署尚未脚本化**：`deploy/`（nginx、systemd、`部署方案.md`）为本机保留文件，步骤仍是文档里的手工序列，没有一键脚本；构建位置（本地构建 + scp）依赖操作者纪律，未写成 CI 作业。
 4. **旧索引链路的退役计划**：`job` 表中 `type='RAG_INDEX'` 的旧 Subject 兼容队列与 `type='SEARCH_INDEX'` 新链路并存，`--queue` 默认 `both`；旧链路何时下线、`RAG_INDEX` 任务何时停止登记未在代码或文档中标注。

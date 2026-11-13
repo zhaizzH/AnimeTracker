@@ -20,7 +20,7 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
 
-// 管理端生产部署在独立端口 :8081 的站点根（见 docs/deploy/nginx/animetracker.conf），
+// 管理端生产部署在独立端口 :8081 的站点根（nginx 配置为本机私有部署件，不入库），
 // 路径不含 /admin 前缀；此处 path 同时用于导航跳转与 AdminLayout 的面包屑查找。
 export const ADMIN_NAV_ITEMS = [
   { path: '/dashboard', label: '看板', icon: LayoutDashboard },

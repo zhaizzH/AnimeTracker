@@ -148,6 +148,7 @@ CLAUDE.md
 .agents
 .codex
 docs/agents
+docs/deploy
 skills-lock.json
 .playwright-mcp
 .pi

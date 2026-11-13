@@ -33,7 +33,7 @@
 - **管理端运营**：仪表盘统计、番剧 / 用户 / 导入任务 / 操作审计日志管理，以及提示词与模型配置热更新。
 - **全栈工程参考**：覆盖前后端分离、多模块后端、端口与适配器分层、SSE 流式、跨层契约校验、结构化日志、发布门禁与 CI 的完整链路。
 
-**不适合的场景**：仓库不提供托管部署编排与在线演示，也不含容器镜像；服务器部署所需的 nginx / systemd / 部署方案见 [`docs/deploy/`](docs/deploy/)，仍需自行准备 MySQL、Redis、MinIO 与 LLM API Key 后逐模块启动。
+**不适合的场景**：仓库不提供托管部署编排与在线演示，也不含容器镜像；服务器部署所需的 nginx / systemd / 部署方案属本机私有文件（`docs/deploy/`，不随仓库分发），仍需自行准备 MySQL、Redis、MinIO 与 LLM API Key 后逐模块启动。
 
 ---
 
@@ -176,7 +176,7 @@ AnimeTracker/
 │   ├── database/                 # 数据库建表脚本 (db-schema.sql，唯一结构事实来源，无版本化迁移)
 │   ├── spec/                     # OpenAPI 3.0 接口规范定义 (openapi.yaml)
 │   ├── retrospective/            # 阶段性设计复盘
-│   ├── deploy/                   # 部署套件：nginx / systemd / 部署方案.md（随仓库跟踪）
+│   ├── deploy/                   # 部署套件：nginx / systemd / 部署方案.md（本机保留，不入版本控制）
 │   └── superpowers/              # 规划、设计与交接文档（本地产物，不入版本控制）
 ├── .trellis/                     # Trellis 任务与工作区管理（开发流程工具链）
 └── .github/workflows/            # GitHub Actions 持续集成工作流
@@ -443,7 +443,7 @@ curl -X POST http://localhost:8080/api/client/subjects/lexical-search \
 2. **旧索引链路退役计划**：`job` 表中 `type='RAG_INDEX'` 旧队列与 `type='SEARCH_INDEX'` 新链路并存，`--queue` 默认 `both`。退役开关已就位（`RAG_LEGACY_QUEUE_ENABLED=false`），四步收口顺序见 [`backend/agent/README.md`](backend/agent/README.md)。
 3. **测试基线未复核**：本仓库文档中的 Java/Python 测试通过数为带日期的**历史基线**（详见 [`.trellis/spec/backend/index.md`](.trellis/spec/backend/index.md)），本次未重跑测试套件；引用前需按其中命令重新实测。
 
-> 已解决并移出本清单：前端三份子包 README 已补建；`importer.pid` / `indexer-remaining.json` 已由 `.gitignore` 覆盖；`docs/deploy/` 部署套件已入库，`application-prod.yml` 确认为故意不建（部署方案 §5.1）。
+> 已解决并移出本清单：前端三份子包 README 已补建；`importer.pid` / `indexer-remaining.json` 已由 `.gitignore` 覆盖；`docs/deploy/` 部署套件改为本机保留（不再入库），`application-prod.yml` 确认为故意不建（部署方案 §5.1）。
 
 ---
 
