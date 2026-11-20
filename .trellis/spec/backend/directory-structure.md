@@ -72,7 +72,7 @@ backend/agent/                # FastAPI + LangGraph，:8090
 | `app/agent/budget_middleware.py` | `build_domain_middleware` 统一产出中间件链；两个 Observed 限制器只补日志与降级文案；只读工具的 `@wrap_tool_call` 重试包装 | 不复制内建计数/拦截算法；不持有工具元数据（在 `app/agent/middleware.py`）；**不 import 供应商异常类型** |
 | `app/adapters/transient.py` | `is_transient_exception`：httpx / redis 瞬时故障的单一判据 | 不碰信封（`business_envelope` 管四值结局）；不做重试决策 |
 
-工具元数据的**唯一写者**是 `app/agent/middleware.py` 的 `tool_call_status`；外部只能调 `is_retryable_read(name)` 读取，不得 import `_RETRYABLE_READ_TOOLS` 私有集合。
+工具元数据的**唯一写者**是 `app/agent/middleware.py` 的 `tool_call_status`。**生产代码**只能调 `is_retryable_read(name)` 读取，不得 import `_RETRYABLE_READ_TOOLS` 私有集合；测试可以直读它来钉住 16 个只读工具的身份（`tests/agent/test_tool_retry.py`），这是契约断言而非生产依赖。
 
 证据：`backend/agent/main.py`、`backend/agent/app/agent/dependencies.py`。
 

@@ -24,8 +24,8 @@
 ### 切片 0：确认边界与保护工作区
 
 - [x] 用户确认第 1 节测试接缝（2026-11-16）：六个接缝全部按方案执行。
-- [ ] 再跑 `git status --short` 与 `git diff --name-only`。出现本任务以外的意外文件时停止，不解释成“顺手改动”。
-- [ ] 不自动 commit、不自动 push、不修改 `task.json` 状态；由用户按 Trellis 流程启动。
+- [x] 再跑 `git status --short` 与 `git diff --name-only`。出现本任务以外的意外文件时停止，不解释成“顺手改动”。
+- [x] 不自动 commit、不自动 push、不修改 `task.json` 状态；由用户按 Trellis 流程启动。
 
 当前基线已核对：
 
