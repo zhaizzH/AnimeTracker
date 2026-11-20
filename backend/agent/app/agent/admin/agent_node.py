@@ -14,6 +14,7 @@ def build_admin_agent(dependencies: AgentDependencies):
             tools=admin_tools,
             prompt_key="admin_agent_prompt",
             prompt_path="admin/admin_agent_prompt.md",
+            runtime_budget=dependencies.runtime_budget,
             llm_factory=dependencies.llm_factory,
             prompt_repository=dependencies.prompt_repository,
         )

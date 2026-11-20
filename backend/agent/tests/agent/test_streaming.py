@@ -11,13 +11,13 @@ from app.chat.streaming import StreamConfig, stream_agent_events
 
 
 class _FallbackWorkflow:
-    async def astream(self, _state, stream_mode):
+    async def astream(self, _state, stream_mode, config=None):
         assert stream_mode == ["values"]
         yield "values", {"result": "fallback answer"}
 
 
 class _ExplodingWorkflow:
-    async def astream(self, _state, stream_mode):
+    async def astream(self, _state, stream_mode, config=None):
         yield "values", {}
         raise RuntimeError("llm down")
 
@@ -31,6 +31,7 @@ async def test_fallback_answer_is_emitted() -> None:
             StreamConfig(
                 workflow=_FallbackWorkflow(),
                 build_initial_state=lambda: {},
+                recursion_limit=60,
                 extract_final_content=lambda state: state.get("result", ""),
             )
         )
@@ -54,6 +55,7 @@ async def test_streaming_does_not_persist() -> None:
             StreamConfig(
                 workflow=_FallbackWorkflow(),
                 build_initial_state=lambda: {},
+                recursion_limit=60,
                 extract_final_content=lambda state: state.get("result", ""),
                 on_answer_completed=save_answer,
             )
@@ -73,6 +75,7 @@ async def test_workflow_error_emits_answer_and_error_status() -> None:
             StreamConfig(
                 workflow=_ExplodingWorkflow(),
                 build_initial_state=lambda: {},
+                recursion_limit=60,
                 map_exception=lambda _exc: "处理请求时出错，请重试",
             )
         )
@@ -85,3 +88,27 @@ async def test_workflow_error_emits_answer_and_error_status() -> None:
     ]
     assert len(error_status) == 1
     assert AgentEventType.END not in [event.type for event in events]
+
+
+@pytest.mark.asyncio
+async def test_outer_graph_receives_explicit_recursion_limit() -> None:
+    """外层工作流也必须显式拿到 recursion_limit，不依赖 LangGraph 默认值。"""
+    seen: list[dict] = []
+
+    class _RecordingWorkflow:
+        async def astream(self, _state, stream_mode, config=None):
+            seen.append(config or {})
+            yield "values", {"result": "ok"}
+
+    _ = [
+        event
+        async for event in stream_agent_events(
+            StreamConfig(
+                workflow=_RecordingWorkflow(),
+                build_initial_state=lambda: {},
+                recursion_limit=42,
+            )
+        )
+    ]
+
+    assert seen == [{"recursion_limit": 42}]

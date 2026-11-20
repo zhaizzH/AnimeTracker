@@ -29,6 +29,7 @@ def build_discover_agent(dependencies: AgentDependencies):
             ],
             prompt_key="client_discover_agent_prompt",
             prompt_path="client/discover_agent_prompt.md",
+            runtime_budget=dependencies.runtime_budget,
             llm_factory=dependencies.llm_factory,
             prompt_repository=dependencies.prompt_repository,
         )

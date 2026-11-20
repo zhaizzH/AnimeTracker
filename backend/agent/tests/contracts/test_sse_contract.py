@@ -257,7 +257,7 @@ class _FakeWorkflow:
         self._chunks = chunks or []
         self._raise_after = raise_after
 
-    async def astream(self, _state, stream_mode=None):
+    async def astream(self, _state, stream_mode=None, config=None):
         for index, chunk in enumerate(self._chunks):
             if self._raise_after is not None and index == self._raise_after:
                 raise RuntimeError("工作流中途失败")
@@ -268,6 +268,7 @@ def _config(workflow) -> StreamConfig:
     return StreamConfig(
         workflow=workflow,
         build_initial_state=lambda: {"messages": []},
+        recursion_limit=60,
     )
 
 
@@ -329,6 +330,7 @@ async def test_streaming_layer_ignores_persistence_callbacks() -> None:
     config = StreamConfig(
         workflow=_FakeWorkflow([{"messages": []}]),
         build_initial_state=lambda: {"messages": []},
+        recursion_limit=60,
         on_answer_completed=boom,
     )
     frames = await _stream(config)

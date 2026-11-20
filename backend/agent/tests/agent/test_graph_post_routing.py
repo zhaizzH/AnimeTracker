@@ -14,7 +14,7 @@ from app.adapters.business_http import HttpBusinessGateway
 from app.agent.client.actions.turn_state import reset_turn_state, set_turn_state
 from app.agent.dependencies import AgentDependencies
 from app.agent.graph import build_graph
-from app.agent.ports import AgentChatModelSlot
+from app.agent.ports import AgentChatModelSlot, AgentRuntimeBudget
 from app.chat.event_sink import reset_event_sink, set_event_sink
 from app.chat.pending_action import WishlistPendingAction, WishlistPendingItem
 from app.chat.events import AgentEvent, AgentEventType
@@ -98,6 +98,9 @@ def _dependencies(
         llm_factory=_LlmFactory(route_target=route_target, sequence=sequence),
         prompt_repository=_PromptRepository(),
         import_service=object(),
+        runtime_budget=AgentRuntimeBudget(
+            tool_call_limit=12, model_call_limit=8, recursion_limit=60
+        ),
     )
 
 class _Collector:

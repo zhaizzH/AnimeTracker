@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/agent-guidelines.md", "reason": "Agent 编排、SSE 契约、run 生命周期与 Prompt 加载时序；改 chat/service.py 与 run.py 前必读"}
+{"file": ".trellis/spec/adr/0001-agent-write-two-phase-preview-confirm.md", "reason": "写操作不重试的判据来源"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "新增 app/chat/history_window.py 与 app/agent/budget_middleware.py 需登记层级归属"}
+{"file": ".trellis/spec/backend/write-operations.md", "reason": "默认不重试与 PendingAction 状态工具禁重试必须服从写操作硬门禁"}

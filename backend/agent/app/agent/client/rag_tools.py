@@ -22,7 +22,7 @@ def _anonymous_user() -> UserInfo:
 
 def build_rag_tools(use_case: RetrieveSubjectsUseCase) -> list[Any]:
     @tool
-    @tool_call_status(display_name="RAG 搜索番剧")
+    @tool_call_status(display_name="RAG 搜索番剧", retryable_read=True)
     def rag_search_subjects(
         semantic_query: str,
         person_ids: StrictEntityIds | None = None,
@@ -47,7 +47,7 @@ def build_rag_tools(use_case: RetrieveSubjectsUseCase) -> list[Any]:
         return _items(use_case.execute(query, mode="search", user=user or _anonymous_user()))
 
     @tool
-    @tool_call_status(display_name="RAG 发现番剧")
+    @tool_call_status(display_name="RAG 发现番剧", retryable_read=True)
     def rag_discover_subjects(
         semantic_query: str = "",
         year_from: int | None = None,
@@ -84,7 +84,7 @@ def build_rag_tools(use_case: RetrieveSubjectsUseCase) -> list[Any]:
         return _items(use_case.execute(query, mode="discover", user=user or _anonymous_user()))
 
     @tool
-    @tool_call_status(display_name="RAG 个性化推荐")
+    @tool_call_status(display_name="RAG 个性化推荐", retryable_read=True)
     def rag_recommend_subjects(
         semantic_query: str = "热门动画",
         year_from: int | None = None,

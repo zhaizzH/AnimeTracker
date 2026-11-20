@@ -70,6 +70,19 @@ class BusinessEnvelope:
         return self.outcome is BusinessOutcome.UNKNOWN
 
 
+@dataclass(frozen=True)
+class AgentRuntimeBudget:
+    """域 agent 单次 run 的预算（design D6）。
+
+    无默认值：组合根必须显式提供，测试替身与新调用点无法静默绕过配置。
+    历史窗口的预算不在这里——它属于 ChatService 自己的 Settings。
+    """
+
+    tool_call_limit: int
+    model_call_limit: int
+    recursion_limit: int
+
+
 @runtime_checkable
 class BusinessApi(Protocol):
     """已经绑定用户凭据的 Business 调用面。

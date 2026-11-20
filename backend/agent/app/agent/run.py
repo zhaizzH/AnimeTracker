@@ -4,8 +4,8 @@ from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, SystemMessage
 
 from app.admin.ports import PromptRepository
-from app.agent.middleware import build_tool_status_middleware
-from app.agent.ports import AgentChatModelSlot, AgentLlmFactoryPort
+from app.agent.budget_middleware import build_domain_middleware
+from app.agent.ports import AgentChatModelSlot, AgentLlmFactoryPort, AgentRuntimeBudget
 from app.agent.state import AgentState
 from app.agent.runtime import agent_stream
 from app.chat.event_sink import emit_answer_delta, emit_thinking_delta
@@ -80,6 +80,7 @@ def run_domain_agent(
         prompt_path: str,
         llm_factory: AgentLlmFactoryPort,
         prompt_repository: PromptRepository,
+        runtime_budget: AgentRuntimeBudget,
         include_pending_action: bool = False,
 ) -> dict:
     prompt = prompt_repository.get(prompt_key, prompt_path)
@@ -93,7 +94,7 @@ def run_domain_agent(
         tools=tools,
         system_prompt=SystemMessage(content=prompt),
         state_schema=AgentState,
-        middleware=[build_tool_status_middleware()],
+        middleware=build_domain_middleware(tools, runtime_budget),
     )
     stream = agent_stream(
         agent,
@@ -104,6 +105,7 @@ def run_domain_agent(
         slot=slot.value,
         provider=llm_factory.provider,
         model=model_name,
+        recursion_limit=runtime_budget.recursion_limit,
     )
     text = stream["streamed_text"]
     return {

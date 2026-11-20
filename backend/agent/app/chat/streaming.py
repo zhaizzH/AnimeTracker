@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 class StreamConfig:
     workflow: Any
     build_initial_state: Callable[[], dict]
+    # 图步数最后防线（design D3）：必填，不吃 LangGraph 默认值。
+    recursion_limit: int
     extract_final_content: Callable[[dict], str] | None = None
     map_exception: Callable[[Exception], str] | None = None
     on_answer_completed: Callable[[str, list[str]], Awaitable[None] | None] | None = None
@@ -109,7 +111,11 @@ async def stream_agent_events(config: StreamConfig) -> AsyncIterator[AgentEvent]
     async def produce():
         nonlocal latest_state
         try:
-            async for mode, chunk in config.workflow.astream(state, stream_mode=["values"]):
+            async for mode, chunk in config.workflow.astream(
+                state,
+                stream_mode=["values"],
+                config={"recursion_limit": config.recursion_limit},
+            ):
                 if mode == "values" and isinstance(chunk, dict):
                     latest_state = chunk
         except asyncio.CancelledError:

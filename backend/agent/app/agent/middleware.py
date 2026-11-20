@@ -10,6 +10,8 @@ from app.chat.event_sink import emit_function_call
 from app.shared.observability import elapsed_ms, log_event
 
 _REGISTERED: dict[str, str] = {}  # tool_name -> display_name（工具名到展示名）
+# 允许「瞬时失败重试一次」的显式白名单（design D4）。默认拒绝，不从名称/HTTP 方法推断。
+_RETRYABLE_READ_TOOLS: set[str] = set()
 
 
 def get_tool_name(tool_obj: Any) -> str:
@@ -22,13 +24,36 @@ def get_tool_name(tool_obj: Any) -> str:
     return "UNKNOWN_TOOL_NAME"
 
 
-def tool_call_status(*, display_name: str | None = None) -> Callable:
+def tool_call_status(
+    *,
+    display_name: str | None = None,
+    retryable_read: bool = False,
+) -> Callable:
+    """登记工具的展示名，并声明它能否安全重试。
+
+    ``retryable_read`` 默认 ``False``：新增工具天然不可重试，只有审查过副作用后
+    才能显式打开。写操作、PendingAction 状态变更与导入工具永远不开。
+    """
+
     def _decorate(tool_obj):
         resolved_name = get_tool_name(tool_obj)
         _REGISTERED[resolved_name] = display_name or resolved_name
+        if retryable_read:
+            _RETRYABLE_READ_TOOLS.add(resolved_name)
+        else:
+            _RETRYABLE_READ_TOOLS.discard(resolved_name)
         return tool_obj
 
     return _decorate
+
+
+def is_retryable_read(tool_name: str) -> bool:
+    """该工具是否被显式标为可重试的只读工具。
+
+    读取入口在这里公开：``budget_middleware`` 不得直接 import ``_RETRYABLE_READ_TOOLS``
+    这个私有可变集合（见 ``directory-structure.md`` 的模块职责表）。
+    """
+    return tool_name in _RETRYABLE_READ_TOOLS
 
 
 def _format_arguments(tool_args: Any) -> str:

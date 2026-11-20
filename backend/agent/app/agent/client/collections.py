@@ -29,7 +29,7 @@ def _compact(item: dict) -> dict:
 
 def build_collection_read_tools(business: BusinessGateway):
     @tool
-    @tool_call_status(display_name="查看我的追番列表")
+    @tool_call_status(display_name="查看我的追番列表", retryable_read=True)
     def get_my_collections(type: int = 0, page: int = 1, size: int = 20,
                            user: Annotated[UserInfo | None, InjectedState("user")] = None) -> dict:
         """查看当前用户的追番收藏列表。type: 0=全部 1=想看 2=看过 3=在看 4=搁置 5=抛弃；page: 页码；size: 每页数量"""
@@ -44,7 +44,7 @@ def build_collection_read_tools(business: BusinessGateway):
         return result_payload(api.request("GET", "/api/client/collections", params=params))
 
     @tool
-    @tool_call_status(display_name="查看我的单部追番")
+    @tool_call_status(display_name="查看我的单部追番", retryable_read=True)
     def get_my_collection(subject_id: int,
                           user: Annotated[UserInfo | None, InjectedState("user")] = None) -> dict:
         """查看当前用户对某部番的收藏状态与进度。subject_id: 番剧 ID"""
@@ -56,7 +56,7 @@ def build_collection_read_tools(business: BusinessGateway):
         )
 
     @tool
-    @tool_call_status(display_name="查看我的收藏统计")
+    @tool_call_status(display_name="查看我的收藏统计", retryable_read=True)
     def get_my_stats(user: Annotated[UserInfo | None, InjectedState("user")] = None) -> dict:
         """查看当前用户各类收藏数量统计（1=想看 2=看过 3=在看 4=搁置 5=抛弃）"""
         err = _require_user(user)
@@ -67,7 +67,7 @@ def build_collection_read_tools(business: BusinessGateway):
         )
 
     @tool
-    @tool_call_status(display_name="获取我的观看画像")
+    @tool_call_status(display_name="获取我的观看画像", retryable_read=True)
     def get_my_watch_profile(cap: int = 50,
                              user: Annotated[UserInfo | None, InjectedState("user")] = None) -> list:
         """获取当前用户观看历史压缩画像，供个性化推荐。cap: 最多取前 N 部"""

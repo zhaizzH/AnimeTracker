@@ -41,6 +41,10 @@ _ALLOWED_FIELDS = {
     "sessionHash", "userHash", "toolCount",
     "jobId", "indexVersion", "dimensions", "candidateCount", "filteredCount", "fallbackType",
     "routeSource", "routeLatencyMs", "retryCount",
+    # 预算命中信号（design D5）：只记条数，不记内容。
+    "historyDropped", "historyBudget",
+    # 调用预算命中（design D5）：只记条数。
+    "toolLimitHit", "modelLimitHit",
 }
 
 _RAG_EVENTS = frozenset({

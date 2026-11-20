@@ -593,3 +593,47 @@ importer 与 indexer 各有一份 48 行逐字相同的 profile 读投影。两�
 
 - 无待办任务；G6 能力/闲聊节点仍延后
 - 本机文件（`.agents/skills`、`docs/agents/local-env.md`、`AGENTS.md`）不进仓库，换机需重贴
+
+---
+
+## Session 48: Agent 上下文预算与调用治理（切片 1-5）
+
+**Date**: 2026-11-16
+**Task**: `.trellis/tasks/11-16-agent-context-budget`（P2）
+**Branch**: `main`（基线 `a80627ed`）
+
+### Summary
+
+补齐 Python Agent 三层预算：历史硬窗口、工具/模型调用上限、只读工具结果感知重试。原来一页会话历史全量进模型、单轮工具调用无上限、工具失败不重试。核心取舍是**三个视图分开命名**——Redis 存储不裁剪，只裁模型可见视图；`gateway._recent_history_text` 的 12 条/2000 字不动，它天然被上游约束。
+
+三个非显然的判断：
+
+1. **递归上限 60 不是拍的数**。真实 `create_agent` 顺序工具循环探针实测 ≈5 superstep/模型调用：模型上限 8 需 ≈42 步，30 与 41 都会先抛 `GraphRecursionError`（用户看到「处理请求时出错」而非中文降级），42 与 60 才由 `agent.model.limit` 收尾。所以调高模型预算必须同步上调 recursion，这条已写进 spec。
+2. **必须用 `run_limit` 而非 `thread_limit`**。无 checkpointer 且每轮重建内层 agent，thread 计数无法持久化。这个差别单轮行为测试杀不掉，只有构造断言（`run_limit == N and thread_limit is None`）能杀变异。
+3. **内建 `ToolRetryMiddleware` 在这里无效**。`HttpBusinessGateway` 把 5xx/超时归一化成 `BusinessEnvelope`，工具再经 `result_payload` 返回普通 dict——异常型重试看不到这些失败。所以写了结果感知包装：结构化 `error=true` + `retryable`/`indeterminate` 才算可重试。
+
+### Main Changes
+
+- 新增 `app/chat/history_window.py`：纯函数双硬上限 + 首 user/末当前 user 对偶清理
+- 新增 `app/agent/budget_middleware.py`：两个 Observed 限制器（只观察父类 update）+ 只读重试包装
+- 新增 `AgentRuntimeBudget`（无默认值 frozen dataclass）贯通 `main.py` → 四个节点 → `run_domain_agent`
+- `StreamConfig` 新增必填 `recursion_limit`；内外层各显式传一次
+- `Settings` 5 项预算配置 + `.env.example` 同步
+- `observability._ALLOWED_FIELDS` 加 `historyDropped`/`historyBudget`/`toolLimitHit`/`modelLimitHit`
+- 16 个纯读工具显式标 `retryable_read=True`；写操作/PendingAction/导入工具默认拒绝
+
+### Testing
+
+- [OK] pytest 1113 → 1187 passed；ruff 全绿；`check-doc-facts` 65 份文档一致
+- [OK] 变异矩阵 9 条全部 KILLED（头部清理、字符上限、末条校验、run_limit→thread_limit、标记收尾发射、只读集合、结构化 retryable、两处预算日志、retryCount）
+- [OK] 端到端走真实 `build_graph` + `ChatService` + `serialize_agent_event`，默认 8/12/60 组合由 `agent.model.limit` 收尾
+- [！] 审查抓到 6 处（0 blocker）：写工具参数化漏了 `indeterminate` 形状、端到端只测 3 次模型调用、`_call_again` 的 for 循环是死结构、`dropped_from_head` 写了不读、一条恒真断言。全部已修。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 未提交：等用户确认后按 Trellis Phase 3.4 提交
+- 子代理派发在本机不可用（`TRELLIS_PI_CLI_JS` 指向已删除的 1.4.0）；本轮改走内联实现，见 `docs/agents/local-env.md`

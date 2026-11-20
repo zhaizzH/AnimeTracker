@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +25,17 @@ class Settings(BaseSettings):
 
     llm_temperature: float = 0.3
     llm_max_tokens: int = 4096
+
+    # ---------- 预算（design D1/D2/D3/D6）----------
+    # 历史窗口：模型可见视图的条数与字符硬上限。存储（agent:messages:*）不裁剪。
+    agent_history_max_messages: int = Field(default=40, gt=0)
+    # 下限 4096 = ChatRequest.content 的 max_length；低于它时合法请求放不进窗口。
+    agent_history_max_chars: int = Field(default=12000, ge=4096)
+    # 域 agent 单次 run 的工具/模型调用上限。0 不是「无限」，启动即失败。
+    agent_tool_call_limit: int = Field(default=12, gt=0)
+    agent_model_call_limit: int = Field(default=8, gt=0)
+    # LangGraph 步数最后防线，内外层各用同一个值（不设 outer 变体）。
+    agent_recursion_limit: int = Field(default=60, gt=0)
 
     # 服务
     agent_host: str = "0.0.0.0"

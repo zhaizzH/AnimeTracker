@@ -40,8 +40,10 @@ def test_confirmation_phrase_is_checked_before_negation_markers() -> None:
 
 def test_reasoning_chunks_keep_word_boundaries() -> None:
     class FakeAgent:
-        async def astream(self, _payload, stream_mode):
+        async def astream(self, _payload, stream_mode, config=None):
             assert stream_mode == ["messages", "values"]
+            # 内层图必须显式收到接线传入的 recursion_limit，不吃框架默认值
+            assert config == {"recursion_limit": 42}
             yield (
                 "messages",
                 (SimpleNamespace(content="", reasoning_content="I "), {"langgraph_node": "model"}),
@@ -65,6 +67,7 @@ def test_reasoning_chunks_keep_word_boundaries() -> None:
         FakeAgent(),
         [],
         on_thinking_delta=visible_thinking.append,
+        recursion_limit=42,
     )
 
     assert visible_thinking == ["I ", "will ", "search"]

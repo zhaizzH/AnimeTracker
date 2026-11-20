@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/backend/contract-tests.md", "reason": "SSE 与 Business 契约回归入口"}
+{"file": ".trellis/spec/guides/review-bar.md", "reason": "审查判定：可见物必须观测、断言要能杀变异"}

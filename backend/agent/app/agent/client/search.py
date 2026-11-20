@@ -30,6 +30,7 @@ def build_search_agent(dependencies: AgentDependencies):
             ],
             prompt_key="client_search_agent_prompt",
             prompt_path="client/search_agent_prompt.md",
+            runtime_budget=dependencies.runtime_budget,
             llm_factory=dependencies.llm_factory,
             prompt_repository=dependencies.prompt_repository,
         )

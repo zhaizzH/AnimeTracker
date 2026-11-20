@@ -37,6 +37,7 @@ def build_recommend_agent(dependencies: AgentDependencies):
             ],
             prompt_key="client_recommend_agent_prompt",
             prompt_path="client/recommend_agent_prompt.md",
+            runtime_budget=dependencies.runtime_budget,
             llm_factory=dependencies.llm_factory,
             prompt_repository=dependencies.prompt_repository,
             include_pending_action=True,

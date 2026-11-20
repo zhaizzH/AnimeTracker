@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from langchain_core.messages import HumanMessage
 
+from app.agent.budget_middleware import MODEL_LIMIT_MARKER
 from app.shared.observability import classify_error, elapsed_ms, log_event
 
 
@@ -86,6 +87,22 @@ def _extract_usage(messages: list[Any]) -> tuple[int | None, int | None, int | N
     return None, None, None
 
 
+def _extract_budget_final_text(state: dict[str, Any]) -> str:
+    """取出预算降级消息的正文；没有内部标记时返回空串。
+
+    模型预算命中时，中间件注入的 AIMessage 不经过 model 流式节点，只靠增量收集
+    会得到空回答。这里只认显式标记，不做「末条 AI 回退」——那会重复发射正常回答。
+    """
+    for message in reversed(list(state.get("messages") or [])):
+        if str(getattr(message, "type", "") or "").lower() != "ai":
+            continue
+        kwargs = getattr(message, "additional_kwargs", None) or {}
+        if kwargs.get("agent_budget_limit") != MODEL_LIMIT_MARKER:
+            return ""
+        return extract_text(message)
+    return ""
+
+
 def agent_invoke(
     agent_instance: Any,
     history_messages: list[Any] | str,
@@ -133,6 +150,7 @@ def agent_stream(
     slot: str | None = None,
     provider: str | None = None,
     model: str | None = None,
+    recursion_limit: int,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     first_token_at: float | None = None
@@ -150,7 +168,9 @@ def agent_stream(
             latest_state_inner: dict[str, Any] = {}
             is_answering = False
             async for raw_event in agent_instance.astream(
-                input_payload, stream_mode=["messages", "values"]
+                input_payload,
+                stream_mode=["messages", "values"],
+                config={"recursion_limit": recursion_limit},
             ):
                 if not (isinstance(raw_event, tuple) and len(raw_event) == 2):
                     continue
@@ -180,6 +200,16 @@ def agent_stream(
                     answer_chunks.append(delta)
                     if on_model_delta is not None:
                         on_model_delta(delta)
+            # 预算降级消息只存在于最终 values，必须在这里补进回答流。
+            budget_text = _extract_budget_final_text(latest_state_inner)
+            if budget_text:
+                if first_token_at is None:
+                    first_token_at = time.perf_counter()
+                # 已有正文时另起一段，避免拼接成一句
+                delta = f"\n\n{budget_text}" if answer_chunks else budget_text
+                answer_chunks.append(delta)
+                if on_model_delta is not None:
+                    on_model_delta(delta)
             return answer_chunks, thinking_chunks, latest_state_inner
 
         answer_chunks, thinking_chunks, latest_state = _run_async(_collect())

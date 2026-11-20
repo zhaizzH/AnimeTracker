@@ -31,7 +31,7 @@ from app.agent.dependencies import AgentDependencies
 from app.agent.graph import build_graph
 from app.adapters.subprocess.import_job import SubprocessImportJobLauncher
 from app.config import resolve_llm_provider, settings
-from app.agent.ports import BusinessApi
+from app.agent.ports import AgentRuntimeBudget, BusinessApi
 from app.rag.retrieval import AuthorityLookup, RagRetrievalService
 from app.rag.schemas import RetrievalQuery
 from app.rag.use_case import RetrieveSubjectsUseCase
@@ -171,6 +171,11 @@ def _build_agent_dependencies(model_configs, prompts, import_service) -> AgentDe
         llm_factory=AgentLlmFactory(settings, model_configs),
         prompt_repository=prompts,
         import_service=import_service,
+        runtime_budget=AgentRuntimeBudget(
+            tool_call_limit=settings.agent_tool_call_limit,
+            model_call_limit=settings.agent_model_call_limit,
+            recursion_limit=settings.agent_recursion_limit,
+        ),
     )
 
 

@@ -22,7 +22,9 @@ from app.chat.streaming import StreamConfig, stream_agent_events
 
 
 def _events(workflow):
-    return stream_agent_events(StreamConfig(workflow=workflow, build_initial_state=dict))
+    return stream_agent_events(
+        StreamConfig(workflow=workflow, build_initial_state=dict, recursion_limit=60)
+    )
 
 
 async def _collect(wf, *, disconnect_after_first_answer: bool) -> list[str]:
@@ -54,14 +56,14 @@ class _HangingWorkflow:
     def __init__(self) -> None:
         self.release = asyncio.Event()
 
-    async def astream(self, _state, stream_mode):
+    async def astream(self, _state, stream_mode, config=None):
         emit_answer_delta("A")
         yield "values", {}
         await self.release.wait()
 
 
 class _FastWorkflow:
-    async def astream(self, _state, stream_mode):
+    async def astream(self, _state, stream_mode, config=None):
         emit_answer_delta("A")
         yield "values", {}
 

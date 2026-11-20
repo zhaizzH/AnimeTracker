@@ -282,8 +282,34 @@ candidates = [item for item in candidates if item.subject_id in allowed_subject_
   值同时写进 `AgentState.route_source`，由 `agent.request.completed` 复述。新增日志字段必须同步
   `observability._ALLOWED_FIELDS`，否则被白名单静默丢弃。
 - **历史窗口**：gateway prompt 只取最近 12 条且 ≤2000 字（`_recent_history_text`），截断加「（更早的对话已省略）」。
-  最新一条永远保留。域节点 prompt **不收窄**——那里需要完整上下文。
+  最新一条永远保留。域节点不再拼完整历史——它直接消费 `chat/service.py` 裁剪后的
+  `history_messages`（见下节三个视图）。
 - `extract_text`（`app/agent/client/runtime.py`）统一处理「字符串 content」与「content 块列表」两种模型返回形态；无 `text` 项时返回空串。
+
+### 上下文预算与调用治理
+
+> 2026-11-16 新增。源码：`app/chat/history_window.py`、`app/agent/budget_middleware.py`、`app/agent/ports.py::AgentRuntimeBudget`、`runtime.py::_extract_budget_final_text`。
+
+三个视图必须分开命名，混用是这类改动的第一号错误源：
+
+| 视图 | 载体 | 是否裁剪 |
+|---|---|---|
+| 会话历史 | Redis `agent:messages:{session_id}` | **不裁剪**（前端滚动回看依赖它） |
+| 模型可见视图 | `AgentState.history_messages` → `messages` | 裁剪（`apply_history_window`） |
+| 路由视图 | `gateway.py::_recent_history_text` 12 条 / 2000 字 | 不裁剪，天然被上游约束 |
+
+- **历史硬窗口**：条数与 `sum(len(content))` 字符双上限，先到先断；末条必须是本轮 `user` 且完整保留，非法历史 fail-fast（`ValueError`）。字符预算下限 4096，对齐 `ChatRequest.content.max_length`。裁剪留下 `agent.history.trimmed`（`historyDropped` / `historyBudget`）。
+- **只裁剪模型视图**：`chat_store.py` 保持 `LRANGE 0 -1` 全量。存储裁剪会让历史不可逆丢失。
+- **域 agent 预算对象**：`AgentRuntimeBudget(tool_call_limit, model_call_limit, recursion_limit)` 无默认值，由 `main.py::_build_agent_dependencies` 从已校验 `Settings` 构造；测试替身必须显式传。
+- **必须用 `run_limit`**：没有 checkpointer 且每轮重建内层 agent，`thread_limit` 的跨 run 累计无法持久化。构造断言钉住 `run_limit == N` 且 `thread_limit is None`。
+- **工具超限继续本轮**：`exit_behavior="continue"`，多余调用得到说明性 `ToolMessage`，**不伪造 `function_call` 帧**（否则前端把未执行工具计入 `used_tools`）。
+- **模型超限必须让用户看见**：内建 `exit_behavior="end"` 注入的 AIMessage 不过 model 流式节点，`runtime._collect` 在 `astream` 完成后按 `additional_kwargs["agent_budget_limit"]=="model_call"` 标记补发固定中文降级文案。**不做通用末条 AI 回退**——那会重复发射正常回答。
+- **`recursion_limit` 是最后防线，内外层共用同一值（不要求外层 > 内层）**：内外是两张独立的图，`runtime.py` 与 `chat/streaming.py` 各传一次。默认 60；提高模型预算必须重跑顺序工具循环探针，GraphRecursionError 先于 `agent.model.limit` 出现即禁止交付。
+  实测倍率：**≈5 个 superstep / 模型调用**（模型节点 + 工具节点 + 中间件落地），模型上限 8 需 ≈42 步，默认 60 留余量；把模型上限提到 12（≥61 步）就会先撞 `GraphRecursionError`，用户看到的是「处理请求时出错，请重试」而不是中文降级——所以调高模型预算必须同步上调 `agent_recursion_limit`。
+- **重试默认拒绝**：只有 `@tool_call_status(retryable_read=True)` 的工具能重试一次（当前 16 个纯读工具）。写操作、PendingAction 状态工具、导入、导航一律不重试——写入的 `UNKNOWN` 重试会造重复写入。资格来自工具元数据，不从 HTTP 方法、名称前缀或展示名推断。
+- **重试判据是结果感知的**：`BusinessEnvelope → result_payload` 把失败变成普通 dict，内建 `ToolRetryMiddleware` 看不到。项目内判定顺序为「结构化 `error=true` 且 `retryable`/`indeterminate`」→「瞬时异常集合（`httpx.TimeoutException`/`NetworkError`/429/5xx、`redis` 连接或超时）」→ 其余直接抛出。最多重试 1 次，固定 0.2 秒。
+- **专用预算事件**：`agent.history.trimmed` / `agent.tool.limit` / `agent.model.limit` / `agent.tool.retry`，字段 `historyDropped`、`historyBudget`、`toolLimitHit`、`modelLimitHit`、`retryCount` 必须在 `observability._ALLOWED_FIELDS`，否则被白名单静默丢弃。
+- 不引入 checkpointer、滚动摘要、工具结果裁剪与 supervisor：run 跨进程恢复是独立议题。
 
 ### Business 响应守卫
 

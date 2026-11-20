@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from app.admin.import_service import ImportService
 from app.admin.ports import PromptRepository
-from app.agent.ports import AgentLlmFactoryPort, BusinessGateway
+from app.agent.ports import AgentLlmFactoryPort, AgentRuntimeBudget, BusinessGateway
 from app.rag.use_case import RetrieveSubjectsUseCase
 
 
@@ -15,3 +15,4 @@ class AgentDependencies:
     llm_factory: AgentLlmFactoryPort
     prompt_repository: PromptRepository
     import_service: ImportService
+    runtime_budget: AgentRuntimeBudget

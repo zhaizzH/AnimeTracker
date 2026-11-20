@@ -23,7 +23,7 @@ class _GatedWorkflow:
         self.release = asyncio.Event()
         self.tool = tool
 
-    async def astream(self, _state, stream_mode):
+    async def astream(self, _state, stream_mode, config=None):
         if self.tool:
             emit_function_call(node="search_agent", state="start", name="rag_search_subjects")
         emit_answer_delta("A")
@@ -34,13 +34,15 @@ class _GatedWorkflow:
 
 
 class _FastWorkflow:
-    async def astream(self, _state, stream_mode):
+    async def astream(self, _state, stream_mode, config=None):
         emit_answer_delta("A")
         yield "values", {}
 
 
 def _events(workflow):
-    return stream_agent_events(StreamConfig(workflow=workflow, build_initial_state=dict))
+    return stream_agent_events(
+        StreamConfig(workflow=workflow, build_initial_state=dict, recursion_limit=60)
+    )
 
 
 def _recorder():
@@ -190,7 +192,7 @@ async def test_cancelled_run_skips_pending_action() -> None:
         pending_written.append(event)
 
     class _PendingWorkflow:
-        async def astream(self, _state, stream_mode):
+        async def astream(self, _state, stream_mode, config=None):
             emit_pending_action_clear()  # 工具真的报告了一个 pending 变更
             emit_answer_delta("A")
             yield "values", {}
@@ -222,7 +224,7 @@ async def test_pending_action_persisted_on_normal_completion() -> None:
         pending_written.append(event)
 
     class _PendingWorkflow:
-        async def astream(self, _state, stream_mode):
+        async def astream(self, _state, stream_mode, config=None):
             emit_pending_action_clear()
             emit_answer_delta("A")
             yield "values", {}
@@ -242,7 +244,7 @@ async def test_failed_run_does_not_fake_tool_terminal_but_persists_answer() -> N
     saved, save = _recorder()
 
     class _ExplodingWorkflow:
-        async def astream(self, _state, stream_mode):
+        async def astream(self, _state, stream_mode, config=None):
             emit_function_call(node="search_agent", state="start", name="rag_search_subjects")
             emit_answer_delta("A")
             yield "values", {}
@@ -515,7 +517,7 @@ async def test_drive_installs_turn_state_and_resets_after_run() -> None:
     inside: list = []
 
     class _TurnReadingWorkflow:
-        async def astream(self, _state, stream_mode):
+        async def astream(self, _state, stream_mode, config=None):
             turn = get_turn_state()
             inside.append(turn)
             mark_pending_resolved()

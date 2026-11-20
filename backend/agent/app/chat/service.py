@@ -8,8 +8,9 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.chat.events import AgentEvent
+from app.chat.history_window import apply_history_window
 from app.chat.ports import ChatStore
-from app.shared.observability import get_trace_id, set_trace_context
+from app.shared.observability import get_trace_id, log_event, set_trace_context
 from app.chat.pending_events import PendingActionEvent
 from app.chat.runs import ChatRun, ChatRunManager
 from app.chat.streaming import StreamConfig, stream_agent_events
@@ -122,6 +123,19 @@ class ChatService:
         await self.store.save_message(session_id, "user", content)
         history = await self.store.get_messages(session_id)
 
+        # 模型可见视图必须过双硬上限；存储保持全量（design D1）。
+        window = apply_history_window(
+            history,
+            max_messages=self.settings.agent_history_max_messages,
+            max_chars=self.settings.agent_history_max_chars,
+        )
+        if window.dropped:
+            log_event(
+                "agent.history.trimmed",
+                historyDropped=window.dropped,
+                historyBudget=self.settings.agent_history_max_messages,
+            )
+
         if len(history) == 1:
             try:
                 await self.store.update_session_title(session_id, content[:20])
@@ -129,7 +143,7 @@ class ChatService:
                 pass
 
         history_messages = []
-        for m in history:
+        for m in window.messages:
             if m.role == "user":
                 history_messages.append(HumanMessage(content=m.content))
             else:
@@ -174,6 +188,7 @@ class ChatService:
         config = StreamConfig(
             workflow=self.graph,
             build_initial_state=build_initial_state,
+            recursion_limit=self.settings.agent_recursion_limit,
             extract_final_content=lambda s: str(s.get("result") or ""),
             map_exception=lambda exc: "处理请求时出错，请重试",
         )

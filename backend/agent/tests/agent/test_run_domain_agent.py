@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from app.agent.client.navigation import build_request_navigation_tool
-from app.agent.ports import AgentChatModelSlot
+from app.agent.ports import AgentChatModelSlot, AgentRuntimeBudget
 from app.agent.run import run_domain_agent
 
 class _ToolCallingModel(BaseChatModel):
@@ -47,6 +47,9 @@ def test_navigation_intent_written_by_nested_tool_is_relayed() -> None:
         prompt_path="client/search_agent_prompt.md",
         llm_factory=_LlmFactory(),
         prompt_repository=_PromptRepository(),
+        runtime_budget=AgentRuntimeBudget(
+            tool_call_limit=12, model_call_limit=8, recursion_limit=60
+        ),
     )
 
     assert result["navigation_intent"] == {"action": "open_profile", "params": {}}
