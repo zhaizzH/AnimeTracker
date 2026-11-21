@@ -37,4 +37,17 @@ if [ "$lines" -gt "$MAX_LINES" ]; then
   exit 1
 fi
 
+# 3) 后端 Python 改动 → 跑 ruff（含架构边界规则 TID251 / PLC2701）。
+# 没有这一段时，领域层直连 httpx/redis 要等 CI 才红（2026-11-20 实测：
+# 造一个 import httpx 的暂存文件，本钩子 exit=0 放行）。全量 ruff 约 0.2s。
+staged_py=$(printf '%s\n' "$staged" | grep -E '^backend/agent/.*\.py$' | head -1)
+if [ -n "$staged_py" ]; then
+  if ! ( cd backend/agent && uv run ruff check . >/tmp/pre-commit-ruff.log 2>&1 ); then
+    echo "pre-commit 拒绝：ruff 未通过（含架构边界 TID251/PLC2701）：" >&2
+    tail -20 /tmp/pre-commit-ruff.log >&2
+    echo "详情：cd backend/agent && uv run ruff check ." >&2
+    exit 1
+  fi
+fi
+
 exit 0

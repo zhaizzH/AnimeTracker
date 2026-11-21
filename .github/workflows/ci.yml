@@ -56,7 +56,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --dev
         working-directory: backend/agent
-      - name: lint (ruff, pyflakes rules only)
+      - name: lint (ruff: pyflakes + import boundaries)
         run: uv run ruff check .
         working-directory: backend/agent
       # 契约漂移单独成步：失败时日志标题即指明「agent ↔ business 契约漂移」，

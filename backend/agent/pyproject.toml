@@ -48,6 +48,31 @@ target-version = "py310"
 line-length = 120
 
 [tool.ruff.lint]
-# 只开 pyflakes：真错误（未定义名/未用导入/未用变量）。
+# 只开 pyflakes + 两条架构边界规则。
 # pycodestyle 的 E501 在本仓中文长注释风格下是纯噪音（1271 条），不入 gate。
-select = ["F"]
+#
+# PLC2701 需要 preview；select 是显式白名单，preview 只解锁已选规则。
+# 升 ruff 时重新跑 `uv run ruff check .` 确认 preview 规则行为未变——
+# 它在 minor 升级间可能改判。当前钉在 0.17.3（uv.lock）。
+preview = true
+select = ["F", "TID", "PLC2701"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# 领域层不得直连供应商客户端：瞬时故障判据在 app/adapters/transient.py。
+# 2026-11-20 实测代价：中途在 budget_middleware.py 直接 import 了这两个，
+# 靠人工审查才发现——当时两次子代理审查均超时。
+"httpx".msg = "领域层不得直接依赖 httpx；瞬时判据用 app/adapters/transient.py"
+"redis".msg = "领域层不得直接依赖 redis；瞬时判据用 app/adapters/transient.py"
+
+[tool.ruff.lint.per-file-ignores]
+# 实现层就是这些客户端的归属地（directory-structure.md「Python Agent 放置规则」）。
+"app/adapters/**" = ["TID251"]
+"main.py" = ["TID251"]
+"jobs/**" = ["TID251"]
+# PLC2701 存量：跨模块 import 私有名，属独立清理课题，登记在此防止继续扩散。
+"app/adapters/redis/user_preference.py" = ["TID251", "PLC2701"]
+"app/agent/client/actions/subject_authority.py" = ["PLC2701"]
+"app/agent/client/actions/subject_resolution.py" = ["PLC2701"]
+"app/agent/client/gateway.py" = ["PLC2701"]
+# 测试直读私有名/供应商异常是契约断言（钉住内部身份与故障矩阵），不是生产依赖。
+"tests/**" = ["PLC2701", "TID251"]
