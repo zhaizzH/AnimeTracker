@@ -22,7 +22,9 @@ npm run build
 通过 `git config core.hooksPath scripts/hooks` 生效（一次性，随仓库走，不再手工 `cp` 到 `.git/hooks`）。
 pre-commit 只拦「构建产物被暂存」与「单次提交超 5000 行」，外加暂存到 `backend/agent/` 的 Python 改动跑 ruff；
 commit-msg 拦提交信息格式。lint/测试的门禁仍只在 CI，提交前须自己跑上述命令。
-安装方式与两个钩子分别拦什么见 `docs/agents/local-env.md`。
+安装就是一条：`git config core.hooksPath scripts/hooks`（clone 后执行一次；钩子文件本身随仓库走，
+不用复制到 `.git/hooks`）。更详细的本机排障笔记在 `docs/agents/local-env.md`，但那是**本机文件**
+（被 `.gitignore` 忽略），换机不存在——这里的命令才是跨机器的依据。
 
 ## 测试现状
 
@@ -41,10 +43,14 @@ find frontend -name '*.test.*' -not -path '*/node_modules/*' | wc -l   # 测试�
 - 测试中 mock 的查询必须在 `render` 之前完成赋值：多数页面在首次 effect 就会取数，render 后再改 mock 不会触发重取。
 - **否定断言前先建立正向基线**：`expect(x).not.toBe(...)` 只有在用例自己把 `x` 置成期望的正向状态后才有意义，否则测的是 `beforeEach` 的复位值而不是被测行为——写出来就是恒红（本仓实际发生过一次：store 在 `beforeEach` 被复位成 `unauthenticated`，断言「刷新失败不应登出」因此永远失败，与实现无关）。
 - 新增关键 guard、mutation、SSE 或管理写操作时补最小测试，不以现有稀疏覆盖为标准。
+- **根 `npm test` 必须实际跑遍三个包**：根脚本是 `--workspaces --if-present`，某个包缺 `test`
+  脚本时会**静默跳过且 exit 0**。守卫是 `scripts/dev/check-test-wiring.mjs`（CI 的 `frontend`
+  job 在 `npm test` 前一步跑）：断言根脚本带 `--workspaces`、三个包都有 `test`、没有
+  `passWithNoTests`、每个包 `src` 下至少一个 `*.test.ts(x)`。
 - **提交前判暂存范围用 `git diff --cached --stat` + `git diff --cached --name-only`**：
   `git status --short` 的渲染不保证展示 `M `/`A `/`??` 两字母状态码（本机实测过摘要形态），
-  据此判断「已暂存 vs 未暂存」会读错。误暂存构建产物由 `scripts/hooks/pre-commit` 兜底，
-  安装方式见 `docs/agents/local-env.md`。
+  据此判断「已暂存 vs 未暂存」会读错。误暂存构建产物由 `scripts/hooks/pre-commit` 兜底
+  （安装：`git config core.hooksPath scripts/hooks`）。
 - thinking 的语言、空格与历史恢复需跨 shared Hook、client/admin 展示和 Python runtime 核对；现有 UI/Prompt 静态测试不能证明真实模型遵循语言指令。源码核对见 [Agent 运行与提示词契约](../backend/agent-guidelines.md#agent-角色提示词与流式输出契约)。
 
 ## 构建与运行时事实

@@ -161,7 +161,9 @@ Java 后端统一遵循 [Javadoc 规范](./quality-guidelines.md#java-后端-jav
 - 首行使用 `.gitmessage` 约定：`<type>(<scope>): <中文描述>`，描述不超过 50 个字符；`type` 使用 `feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`chore` 或 `ci`。
 - 项目内 Trellis 自动提交也必须使用中文描述，例如 `chore(任务): 归档 xxx`、`chore: 记录开发日志`，不能保留英文 `archive` 或 `record journal`。
 - **已下沉为 `scripts/hooks/commit-msg`**（2026-11-23）：type 白名单、描述必含中文、50 字上限三条全自动拦。
-  钩子通过 `git config core.hooksPath scripts/hooks` 生效，安装方式见 `docs/agents/local-env.md`。
+  钩子通过 `git config core.hooksPath scripts/hooks` 生效（clone 后执行一次；钩子文件随仓库走，
+  不复制到 `.git/hooks`）。详细排障笔记在本机文件 `docs/agents/local-env.md`（被 `.gitignore` 忽略，
+  换机不存在），跨机器的依据就是这行命令与 `scripts/hooks/commit-msg` 本身。
   `Merge` / `Revert` / `fixup!` / `squash!` / `amend!` 开头的信息放行。
 - 首次 clone 后不用 `git config --local commit.template`：`commit-msg` 已按模板同一套规则校验。
 

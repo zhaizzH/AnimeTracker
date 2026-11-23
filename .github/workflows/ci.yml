@@ -21,6 +21,11 @@ jobs:
         working-directory: frontend
       - run: npm run lint
         working-directory: frontend
+      # 接线守卫：根 test 是 `--workspaces --if-present`，某个包缺 test 脚本时
+      # 会静默跳过且 exit 0（CI 全绿、那个包零用例）。这一步毫秒级，先拆穿再跑。
+      # 结构化判定，不重复跑测试；真跑由下面的 npm test 负责。
+      - name: test wiring
+        run: node scripts/dev/check-test-wiring.mjs
       - run: npm test
         working-directory: frontend
       - run: npm run build
