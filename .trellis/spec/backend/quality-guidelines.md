@@ -29,7 +29,9 @@ uv run pytest
 
 ### 当前测试基线
 
-> 测试通过**数字不在此记录**：CI 每次 push/PR 都会给出权威结果，手抄基线已两次与实际不一致（152→125 笔误、814 与 862 两段并存）。要报数字时现场跑下面的命令，不要把历史通过数写进规范。
+> 测试通过**数字不在此记录**：这是硬约束，不是建议。`scripts/dev/check-doc-facts.mjs` 会扫描全仓 Markdown，
+> 出现「N 个测试文件」「N 个用例」即报错——手抄基线已两次与实际不一致（152→125 笔误、814 与 862 两段并存）。
+> 要报数字时现场跑下面的命令，不要把历史通过数写进规范。
 >
 > ```bash
 > cd backend/agent && uv run pytest -q      # Python
@@ -158,7 +160,10 @@ Java 后端统一遵循 [Javadoc 规范](./quality-guidelines.md#java-后端-jav
 
 - 首行使用 `.gitmessage` 约定：`<type>(<scope>): <中文描述>`，描述不超过 50 个字符；`type` 使用 `feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`chore` 或 `ci`。
 - 项目内 Trellis 自动提交也必须使用中文描述，例如 `chore(任务): 归档 xxx`、`chore: 记录开发日志`，不能保留英文 `archive` 或 `record journal`。
-- 新克隆仓库首次提交前执行 `git config --local commit.template .gitmessage`；提交前用 `git log -1 --format=%s` 自检主题。
+- **已下沉为 `scripts/hooks/commit-msg`**（2026-11-23）：type 白名单、描述必含中文、50 字上限三条全自动拦。
+  钩子通过 `git config core.hooksPath scripts/hooks` 生效，安装方式见 `docs/agents/local-env.md`。
+  `Merge` / `Revert` / `fixup!` / `squash!` / `amend!` 开头的信息放行。
+- 首次 clone 后不用 `git config --local commit.template`：`commit-msg` 已按模板同一套规则校验。
 
 ## Java 后端 Javadoc 规范
 

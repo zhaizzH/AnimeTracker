@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# 提交前守卫：拦住两类事故。
+# 提交前守卫：拦住三类事故。
 #
-# 安装（.git/hooks 不受版本控制，换机后重跑这一行）：
-#   cp scripts/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+# 安装（仓库根执行一次，随仓库走）：
+#   git config core.hooksPath scripts/hooks
 #
-# 自查：装满产物的暂存区跑一次 ./.git/hooks/pre-commit，应以退出码 1 结束。
+# 自查：装满产物的暂存区跑一次 git hook run pre-commit，应以退出码 1 结束。
 #
 # 1) 构建产物 / 依赖缓存被误暂存（2026-10-30 实际发生：归档任务目录名变化后
 #    .gitignore 规则失配，prototype/.vite 缓存把 102,019 行带进暂存区）
 # 2) 单次提交体量异常（通常是 1) 的伴生症状，或误 add 了大目录）
+# 3) 按语言跑静态检查：暂存了 Python 跑 ruff，暂存了前端源码跑 eslint
 #
-# 按「产物特征」判断而非已知路径清单——换目录、换工具仍生效。
+# 1 与 2 按「产物特征」判断而非已知路径清单——换目录、换工具仍生效。
 set -u
 
 MAX_LINES=5000
@@ -46,6 +47,19 @@ if [ -n "$staged_py" ]; then
     echo "pre-commit 拒绝：ruff 未通过（含架构边界 TID251/PLC2701）：" >&2
     tail -20 /tmp/pre-commit-ruff.log >&2
     echo "详情：cd backend/agent && uv run ruff check ." >&2
+    exit 1
+  fi
+fi
+
+# 4) 前端改动 → 跑 eslint（含禁 axios、跨应用导入、as any、硬编码色值四条禁止模式）。
+# 实测全量约 6.5 秒，只跑一次就够；不跑 typecheck（全量 tsc 要 20–40 秒，会让人想绕过钩子）。
+# 没有这一段时，新加的 no-restricted-imports 要等 CI 才红——和 ruff 那一段是同一个失效模式。
+staged_fe=$(printf '%s\n' "$staged" | grep -E '^frontend/(client|admin|packages/shared)/src/.*\.(ts|tsx)$' | head -1)
+if [ -n "$staged_fe" ]; then
+  if ! ( cd frontend && npx eslint client/src admin/src packages/shared/src >/tmp/pre-commit-eslint.log 2>&1 ); then
+    echo "pre-commit 拒绝：eslint 未通过（含禁止模式：自建 axios / 跨应用导入 / as any / 硬编码色值）：" >&2
+    tail -20 /tmp/pre-commit-eslint.log >&2
+    echo "详情：cd frontend && npm run lint" >&2
     exit 1
   fi
 fi

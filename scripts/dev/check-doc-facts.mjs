@@ -2,14 +2,18 @@
 /**
  * 文档事实检查：文档里能被仓库证伪的断言，必须与仓库一致。
  *
- * 只查三类机械事实，判断类内容仍留给审查：
+ * 只查五类机械事实，判断类内容仍留给审查：
  * 1. 「某个目录未入库 / 不入版本控制」——该目录若已被 git 跟踪，断言就是假的。
  * 2. 索引门禁阈值——`gate.py` 的常量必须出现在 `backend/agent/README.md` 的同一行。
  * 3. 「仓库没有 <script>」「没有 pre-commit hook」——仓库里有，断言就是假的。
  *    这类假事实最贵：实现阶段的 agent 读到「没有 lint」「没有 hook」会直接跳过检查。
- *    判据只看**仓库里有什么**（package.json 的 scripts、`scripts/hooks/pre-commit` 是否入库），
+ *    判据只看**仓库里有什么**（package.json 的 scripts、`scripts/hooks/*` 是否入库），
  *    不看本机是否安装，否则 CI 与本地跑出不同结论。
  *    句子里的「…」按引用处理，不算断言（用来记录「此前曾写…」）。
+ * 4. 手抄的测试数量——`N 个测试文件` / `N 个用例` 会随实现漂移，本仓已手抄错过三次。
+ *    要数字就现场跑命令，文档只记口径。
+ * 5. 「钩子安装靠 cp」——`git config core.hooksPath` 已把这个步骤消掉了，
+ *    文档里再写 cp 会把换机重装的做法教错。
  *
  * 退出码：全部一致 0，有漂移 1。
  * 自查：往任一文档里写一句「项目没有 lint script」，应退出 1 并指出 file:line。
@@ -74,6 +78,15 @@ const stripQuoted = (line) => line.replace(/「[^」]*」/g, '');
 const ABSENT_SCRIPT = /(?:没有|不提供|未提供)\s*`?([a-z][a-z:]*)\s*`?\s*(?:script|脚本)|(?:未强制|不强制)\s*`?npm run ([a-z][a-z:]*)`?/g;
 // 「没有 pre-commit hook / 未安装 pre-commit」
 const ABSENT_HOOK = /(?:没有|未安装|不存在|不带)\s*`?pre-commit`?/;
+// 「没有 commit-msg hook」
+const ABSENT_COMMIT_MSG_HOOK = /(?:没有|未安装|不存在|不带)\s*`?commit-msg`?/;
+// 「22 个测试文件」「83 个用例」——手抄会漂移的数字。
+// 排除「前 20 个测试」「其余 3 个」这类排序/序数用法（数字前有「第/前/后」）。
+const TEST_COUNT = /(?<![第前后续期])[0-9]+\s*个?\s*(?:测试文件|测试用例|用例|测试项)/g;
+// 这句是规范本身，不是手抄事实。
+const HANDCOPIED_COUNT = /不得手抄|禁止手抄|不在此记录|不要写死|口径/;
+// 「cp scripts/hooks/... .git/hooks/...」——core.hooksPath 已取代这个步骤。
+const HOOK_INSTALL_CP = /cp\s+scripts\/hooks\//;
 
 const scriptNames = new Set();
 for (const file of tracked) {
@@ -87,6 +100,7 @@ for (const file of tracked) {
   for (const name of Object.keys(pkg.scripts ?? {})) scriptNames.add(name);
 }
 const hookTracked = trackedSet.has('scripts/hooks/pre-commit');
+const commitMsgHookTracked = trackedSet.has('scripts/hooks/commit-msg');
 
 for (const file of docs) {
   const lines = readFileSync(join(repo, file), 'utf8').split('\n');
@@ -107,6 +121,27 @@ for (const file of docs) {
     }
     if (hookTracked && ABSENT_HOOK.test(line)) {
       violations.push(`${file}:${index + 1} 断言没有 pre-commit hook，但 scripts/hooks/pre-commit 已入库`);
+    }
+    if (commitMsgHookTracked && ABSENT_COMMIT_MSG_HOOK.test(line)) {
+      violations.push(`${file}:${index + 1} 断言没有 commit-msg 钩子，但 scripts/hooks/commit-msg 已入库`);
+    }
+
+    // ── 4. 手抄的测试数量 ──────────────────────────────────────────────
+    // 「22 个测试文件」「83 个用例」这类数字会随实现漂移。本仓已手抄错过三次
+    // （写 202 实测 205、写 32 文件实测 33、文件清单漏新增）。
+    if (!HANDCOPIED_COUNT.test(line)) {
+      for (const match of line.matchAll(TEST_COUNT)) {
+        violations.push(
+          `${file}:${index + 1} 手抄了测试数量（${match[0]}）；改用命令现场跑，文档只记口径`,
+        );
+      }
+    }
+
+    // ── 5. 钩子安装不能再教 cp ────────────────────────────────────────
+    if (HOOK_INSTALL_CP.test(line)) {
+      violations.push(
+        `${file}:${index + 1} 钩子安装仍写 cp；用 git config core.hooksPath scripts/hooks（一次性，随仓库走）`,
+      );
     }
   });
 }

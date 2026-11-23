@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# 提交信息守卫：首行必须是 `<type>(<scope>): <中文描述>`，描述不超过 50 字。
+#
+# 规范来源：.trellis/spec/backend/quality-guidelines.md「Git 提交信息」、仓库根的 .gitmessage。
+# 这条原来只靠 pre-commit 自检手册和人记，2026-11-23 下沉成钩子。
+#
+# 安装：仓库根执行 `git config core.hooksPath scripts/hooks`（一次性，随仓库走）。
+# 自查：printf 'bad message\n' > /tmp/msg && bash scripts/hooks/commit-msg /tmp/msg，应 exit 1。
+#
+# 通过：feat(数据): 添加 Bangumi 数据导入器
+# 通过：fix: 修复登录页面未捕获空值异常
+# 拒绝：update code / feat(数据): 添加 Bangumi 数据导入器<超过 50 字>
+#
+# 描述必须含中文：本仓提交信息一律中文（Trellis 自动提交也不例外）。
+set -u
+
+msg_file=${1:-}
+[ -z "$msg_file" ] && exit 0
+[ -f "$msg_file" ] || exit 0
+
+# 跳过注释行与空行后取首行（git commit -v 会在末尾追加 diff，不影响首行）。
+first=$(grep -v -E '^#' "$msg_file" | sed '/^[[:space:]]*$/d' | head -1)
+
+# merge / revert / squash 自动生成的提交信息不受本约束。
+case "$first" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
+
+if [ -z "$first" ]; then
+  echo "commit-msg 拒绝：提交信息为空。" >&2
+  exit 1
+fi
+
+types='feat|fix|docs|style|refactor|perf|test|chore|ci'
+header_re="^(${types})(\([^)]+\))?: (.+)$"
+
+if ! printf '%s' "$first" | grep -qE "$header_re"; then
+  echo "commit-msg 拒绝：首行不符合 <type>(<scope>): <中文描述>" >&2
+  echo "  实际：$first" >&2
+  echo "  type 白名单：feat fix docs style refactor perf test chore ci" >&2
+  echo "  示例：feat(数据): 添加 Bangumi 数据导入器" >&2
+  exit 1
+fi
+
+desc=$(printf '%s' "$first" | sed -E "s/${header_re}/\3/")
+
+# 描述必须含中文：全是英文的描述会让 log 与 spec 的语言分裂。
+# 用 `[^ -~]`（非可见 ASCII）判定而不是 grep -P：macOS/BSD grep 不支持 -P，
+# 而 `[^\x00-\x7F]` 在 POSIX 字符类里不生效（实测英文也判为命中，2026-11-23）。
+if ! printf '%s' "$desc" | LC_ALL=C grep -q '[^ -~]'; then
+  echo "commit-msg 拒绝：描述必须是中文。" >&2
+  echo "  实际：$desc" >&2
+  exit 1
+fi
+
+# 描述长度上限 50 个字符（按字符计数，中文一个字算一个）。
+len=$(printf '%s' "$desc" | wc -m | tr -d ' ')
+if [ "$len" -gt 50 ]; then
+  echo "commit-msg 拒绝：描述 $len 字，上限 50 字。" >&2
+  echo "  实际：$desc" >&2
+  echo "  细节写进正文（第二行起空一行再写）。" >&2
+  exit 1
+fi
+
+exit 0
