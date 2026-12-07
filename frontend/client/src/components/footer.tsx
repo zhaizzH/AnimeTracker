@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
-import { GithubIcon } from '@/components/icons/github-icon';
-import { Logo } from '@/components/logo';
+import { GithubIcon } from '@shared/components/icons/github-icon';
+import { Logo } from '@shared/components/logo';
 import { Button } from '@shared/ui/button';
 
 // 取自 @efferd/footer-1（https://efferd.com/r/new-york/footer-1.json），保留「Logo + 图标位 / 版权行」

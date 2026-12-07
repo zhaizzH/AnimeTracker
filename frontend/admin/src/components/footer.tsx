@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
-import { GithubIcon } from '@/components/icons/github-icon';
-import { Logo } from '@/components/logo';
+import { GithubIcon } from '@shared/components/icons/github-icon';
+import { Logo } from '@shared/components/logo';
 import { Button } from '@shared/ui/button';
 
 // 取自 @efferd/footer-1，与 client 页脚同骨架；本地化差异：Logo 指向 /dashboard、宽度不设 max-w

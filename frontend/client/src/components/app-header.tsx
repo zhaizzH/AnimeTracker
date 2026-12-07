@@ -2,7 +2,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@shared/ui/button';
 import { Separator } from '@shared/ui/separator';
 import { Input } from '@shared/ui/input';
-import { Logo } from '@/components/logo';
+import { Logo } from '@shared/components/logo';
 import { NavUser } from '@/components/nav-user';
 import { MobileNav } from '@/components/mobile-nav';
 import { ThemeSwitcher } from '@/components/theme-switcher';

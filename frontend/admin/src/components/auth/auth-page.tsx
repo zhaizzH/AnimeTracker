@@ -12,8 +12,8 @@ import { Button } from '@shared/ui/button';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@shared/ui/input-group';
 import { Label } from '@shared/ui/label';
 import { toastError } from '@/lib/toast';
-import { AuthDivider } from '@/components/auth-divider';
-import { FloatingPaths } from '@/components/floating-paths';
+import { AuthDivider } from '@shared/components/auth-divider';
+import { FloatingPaths } from '@shared/components/floating-paths';
 
 /** 左侧品牌面板介绍后台能力；文案对齐管理端职责。 */
 const HIGHLIGHTS = [
