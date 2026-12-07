@@ -70,8 +70,9 @@ fi
 # 2026-10-04 check_javadoc.py 退役后，规范仍写着"仍然有效"，就是这么腐化的。
 staged_jd=$(printf '%s\n' "$staged" | grep -E '^backend/business/.*\.java$' | head -50)
 if [ -n "$staged_jd" ]; then
+  # 只认行首（允许缩进）的 /**，避免把 "/api/**" 这类字符串通配符当注释。
   offenders=$(printf '%s\n' "$staged_jd" | while read -r f; do
-    [ -f "$f" ] && grep -l -- '/\*\*' "$f"
+    [ -f "$f" ] && grep -lE '^[[:space:]]*/\*\*' "$f"
   done | head -5)
   if [ -n "$offenders" ]; then
     echo "pre-commit 拒绝：Java 文件含 Javadoc（ADR 0023 不写代码注释）：" >&2
