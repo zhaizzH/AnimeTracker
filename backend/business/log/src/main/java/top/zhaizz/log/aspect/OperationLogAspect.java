@@ -16,31 +16,18 @@ import top.zhaizz.log.mapper.OperationLogMapper;
 
 import java.time.LocalDateTime;
 
-/** 采集动作、身份与耗时等审计元数据，不记录请求正文或原始异常消息 */
 @Aspect
 @Component
 public class OperationLogAspect {
-    /** 当前类的日志记录器 */
+
     private static final Logger log = LoggerFactory.getLogger(OperationLogAspect.class);
-    /** 操作日志存储入口，写入异常只产生安全告警 */
+
     private final OperationLogMapper operationLogMapper;
 
-    /**
-     * 创建操作日志切面
-     *
-     * @param operationLogMapper 操作日志存储入口
-     */
     public OperationLogAspect(OperationLogMapper operationLogMapper) {
         this.operationLogMapper = operationLogMapper;
     }
 
-    /**
-     * 执行业务方法，并在成功或失败后旁路记录操作日志
-     * @param pjp 被增强的业务调用，不可为空
-     * @param annotation 声明的动作与模块编码，不可为空
-     * @return 原业务返回值，允许为空
-     * @throws Throwable 原业务抛出的同一个异常，不被日志失败替换
-     */
     @Around("@annotation(annotation)")
     public Object around(ProceedingJoinPoint pjp, OperationLog annotation) throws Throwable {
         long start = System.nanoTime();
@@ -54,12 +41,6 @@ public class OperationLogAspect {
         }
     }
 
-    /**
-     * 保存安全的操作元数据；参数、用户名输入和异常原文不进入日志
-     * @param annotation 操作注解，不可为空
-     * @param failure 原业务异常；成功时为空
-     * @param start 单调时钟的开始纳秒数
-     */
     private void record(OperationLog annotation, Throwable failure, long start) {
         try {
             top.zhaizz.pojo.entity.OperationLog entity = new top.zhaizz.pojo.entity.OperationLog();
@@ -83,10 +64,6 @@ public class OperationLogAspect {
         }
     }
 
-    /**
-     * 获取当前线程绑定的 HTTP 请求
-     * @return 当前请求；非 HTTP 调用时为空
-     */
     private HttpServletRequest currentRequest() {
         var attrs = RequestContextHolder.getRequestAttributes();
         return attrs instanceof ServletRequestAttributes servlet ? servlet.getRequest() : null;

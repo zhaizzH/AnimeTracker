@@ -18,10 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/** 用户 Agent 代理控制器边界测试 */
 class ClientAgentControllerTest {
 
-/** 上游拒绝请求时不得提前获取响应写入器 */
     @Test
     void doesNotCommitWriterBeforeUpstreamError() throws Exception {
         AgentService service = mock(AgentService.class);
@@ -36,7 +34,6 @@ class ClientAgentControllerTest {
         verify(response, never()).getWriter();
     }
 
-/** 收到首条成功事件后才打开写入器并声明 SSE 内容类型 */
     @Test
     @SuppressWarnings("unchecked")
     void opensWriterOnFirstSuccessfulLine() throws Exception {
@@ -58,7 +55,6 @@ class ClientAgentControllerTest {
         assert output.toString().contains("data: {\"type\":\"answer\"}\n");
     }
 
-    /** GET 重连把 after 作为查询参数传给上游，并逐行写出 SSE 响应 */
     @Test
     @SuppressWarnings("unchecked")
     void reconnectsRunWithAfterQuery() throws Exception {
@@ -80,7 +76,6 @@ class ClientAgentControllerTest {
         assert output.toString().contains("data: {\"type\":\"answer\"}\n");
     }
 
-    /** GET 重连的上游错误不得因提前提交 SSE 响应而变成成功响应 */
     @Test
     void reconnectDoesNotCommitWriterBeforeUpstreamError() throws Exception {
         AgentService service = mock(AgentService.class);
@@ -94,7 +89,6 @@ class ClientAgentControllerTest {
         verify(response, never()).getWriter();
     }
 
-    /** 会话 run 查询使用 GET 并保留统一结果信封 */
     @Test
     void getsSessionRun() {
         AgentService service = mock(AgentService.class);
@@ -108,7 +102,6 @@ class ClientAgentControllerTest {
         verify(service).exchange("/api/client/agent/sessions/s1/run", HttpMethod.GET, "Bearer token", null);
     }
 
-    /** 停止 run 使用 POST，路径中的 runId 原样传给上游 */
     @Test
     void stopsRun() {
         AgentService service = mock(AgentService.class);

@@ -18,10 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/** 管理员 Agent 代理控制器边界测试 */
 class AdminAgentControllerTest {
 
-/** 上游拒绝请求时不得提前获取响应写入器 */
     @Test
     void doesNotCommitWriterBeforeUpstreamError() throws Exception {
         AgentService service = mock(AgentService.class);
@@ -36,7 +34,6 @@ class AdminAgentControllerTest {
         verify(response, never()).getWriter();
     }
 
-    /** 管理端 GET 重连使用带 chat 前缀的上游路径并透传 after 查询 */
     @Test
     @SuppressWarnings("unchecked")
     void reconnectsRunWithAfterQuery() throws Exception {
@@ -58,7 +55,6 @@ class AdminAgentControllerTest {
         assert output.toString().contains("data: {\"type\":\"answer\"}\n");
     }
 
-    /** 管理端 GET 重连上游失败时不提前获取响应写入器 */
     @Test
     void reconnectDoesNotCommitWriterBeforeUpstreamError() throws Exception {
         AgentService service = mock(AgentService.class);
@@ -72,7 +68,6 @@ class AdminAgentControllerTest {
         verify(response, never()).getWriter();
     }
 
-    /** 管理端会话 run 查询使用 GET 和 chat 前缀 */
     @Test
     void getsSessionRun() {
         AgentService service = mock(AgentService.class);
@@ -86,7 +81,6 @@ class AdminAgentControllerTest {
         verify(service).exchange("/api/admin/agent/chat/sessions/s1/run", HttpMethod.GET, "Bearer token", null);
     }
 
-    /** 管理端停止 run 使用 POST 和 chat 前缀 */
     @Test
     void stopsRun() {
         AgentService service = mock(AgentService.class);

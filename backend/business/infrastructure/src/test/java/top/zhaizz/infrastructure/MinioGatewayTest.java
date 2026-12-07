@@ -13,9 +13,8 @@ import top.zhaizz.infrastructure.storage.minio.MinioProperties;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** 验证上传分类、对象名与失败行为在迁移后保持一致 */
 class MinioGatewayTest {
-    /** 上传保留 MIME 和桶，使用服务端名称生成公开 URL */
+
     @Test
     void uploadsIntoCategoryWithGeneratedName() throws Exception {
         MinioClient client = mock(MinioClient.class);
@@ -29,7 +28,6 @@ class MinioGatewayTest {
         assertEquals("http://storage/images/" + args.getValue().object(), url);
     }
 
-    /** 不支持的类型拒绝上传，SDK 故障映射为既有业务错误 */
     @Test
     void rejectsUnsupportedTypeAndMapsUploadFailure() throws Exception {
         MinioClient client = mock(MinioClient.class);
@@ -40,7 +38,6 @@ class MinioGatewayTest {
         assertEquals("文件上传失败", assertThrows(BizException.class, () -> gateway.upload(new MockMultipartFile("file", "a.png", "image/png", new byte[]{1}), ImageCategory.COVER)).getMessage());
     }
 
-    /** 桶初始化连接失败返回 false，不阻断应用装配 */
     @Test
     void bucketFailureDoesNotAbortStartup() throws Exception {
         MinioClient client = mock(MinioClient.class);
@@ -48,10 +45,6 @@ class MinioGatewayTest {
         assertFalse(new MinioConfig(properties()).initMinioBucket(client));
     }
 
-    /**
-     * 提供不连接外部服务的存储配置
-     * @return 测试使用的端点与桶
-     */
     private MinioProperties properties() {
         MinioProperties properties = new MinioProperties();
         properties.setEndpoint("http://storage");
@@ -59,7 +52,6 @@ class MinioGatewayTest {
         return properties;
     }
 
-    /** 配置公开前缀后，URL 走反代且不重复拼桶名（前缀已指向桶根） */
     @Test
     void uploadUsesPublicBaseUrlWhenConfigured() throws Exception {
         MinioClient client = mock(MinioClient.class);

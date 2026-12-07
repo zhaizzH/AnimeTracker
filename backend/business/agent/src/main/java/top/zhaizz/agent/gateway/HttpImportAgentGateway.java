@@ -14,27 +14,19 @@ import top.zhaizz.common.constant.ErrorType;
 import top.zhaizz.common.exception.BizException;
 import top.zhaizz.pojo.dto.imprt.ImportRunDTO;
 
-/** 通过 HTTP 触发 Python Agent 导入任务的网关实现 */
 public class HttpImportAgentGateway implements ImportAgentGateway {
-    /** 当前类的日志记录器 */
+
     private static final Logger log = LoggerFactory.getLogger(HttpImportAgentGateway.class);
-    /** 用于普通 Agent 请求的 HTTP 客户端 */
+
     private final RestTemplate restTemplate;
-    /** Agent 服务的基础 URL */
+
     private final String baseUrl;
 
-    /**
-     * 创建导入网关
-     *
-     * @param restTemplate HTTP 客户端
-     * @param baseUrl Agent 服务基础地址
-     */
     public HttpImportAgentGateway(RestTemplate restTemplate, String baseUrl) {
         this.restTemplate = restTemplate;
         this.baseUrl = baseUrl;
     }
 
-    /** {@inheritDoc} */
     @Override
     public void runImport(String authorization, ImportRunDTO request) {
         HttpHeaders headers = new HttpHeaders();
@@ -65,4 +57,3 @@ public class HttpImportAgentGateway implements ImportAgentGateway {
         }
     }
 }
-

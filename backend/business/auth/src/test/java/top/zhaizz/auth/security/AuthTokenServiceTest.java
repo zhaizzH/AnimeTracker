@@ -10,9 +10,8 @@ import top.zhaizz.infrastructure.redis.RedisUtil;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** 验证续签不延长绝对寿命，并保持刷新 Cookie 的秒数契约 */
 class AuthTokenServiceTest {
-    /** 验证剩余寿命短于刷新窗口时，保存截断后的 TTL 和原始起点 */
+
     @Test
     void capsRefreshAtAbsoluteLifetime() {
         JwtTokenProvider jwt = mock(JwtTokenProvider.class);
@@ -27,7 +26,6 @@ class AuthTokenServiceTest {
         verify(store).saveRefresh(result.refreshToken(), 42L, 1000L, 1500L);
     }
 
-    /** 验证刷新窗口较短时按窗口发放，首次会话起点保持不变 */
     @Test
     void capsRefreshAtConfiguredWindow() {
         JwtTokenProvider jwt = mock(JwtTokenProvider.class);
@@ -39,7 +37,6 @@ class AuthTokenServiceTest {
         verify(store).saveRefresh(result.refreshToken(), 42L, 1000L, 4000L);
     }
 
-    /** 验证达到绝对截止时不生成令牌、不写入新凭据 */
     @Test
     void refusesExpiredSessionBeforeIssuing() {
         JwtTokenProvider jwt = mock(JwtTokenProvider.class);
@@ -50,14 +47,6 @@ class AuthTokenServiceTest {
         verifyNoInteractions(jwt, redis, store);
     }
 
-    /**
-     * 构建固定时间与配置的认证能力，隔离真实时钟和外部 Redis
-     * @param jwt JWT 替身
-     * @param redis Redis 替身
-     * @param store 刷新存储替身
-     * @param nowMs 固定 UTC 纪元毫秒
-     * @return 配置了 4 秒刷新窗口和 10 秒绝对寿命的服务
-     */
     private AuthTokenService configuredService(JwtTokenProvider jwt, RedisUtil redis, AuthSessionStore store, long nowMs) {
         AuthTokenService service = new AuthTokenService(jwt, redis, store);
         ReflectionTestUtils.setField(service, "clock", Clock.fixed(Instant.ofEpochMilli(nowMs), ZoneOffset.UTC));
