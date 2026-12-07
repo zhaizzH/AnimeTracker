@@ -637,3 +637,48 @@ importer 与 indexer 各有一份 48 行逐字相同的 profile 读投影。两�
 
 - 未提交：等用户确认后按 Trellis Phase 3.4 提交
 - 子代理派发在本机不可用（`TRELLIS_PI_CLI_JS` 指向已删除的 1.4.0）；本轮改走内联实现，见 `docs/agents/local-env.md`
+
+---
+
+## Session 49: 删除全仓注释与 Javadoc，反转规范（切片 0-6 + retro）
+
+**Date**: 2026-12-07
+**Task**: `.trellis/tasks/12-07-strip-comments`（P2）
+**Branch**: `main`（基线 `e204aa1e`）
+
+### Summary
+
+用 grilling 技能走了 12 轮设计树访谈，把「删一半代码 + 快 100 倍」这两个不可行目标收敛成「删注释 + 反转 Javadoc 规范」。用户全选最激进分支（全删 / 改规范 / 直接删 / 只跑构建 / 三端一起删）。
+
+净删 15,788 行。**所有验收都是实测的，没有一条靠推理**。
+
+三个非显然的判断：
+
+1. **正则必炸，状态机是唯一可行解**。朴素 `/\*.*?\*/` 在 `SecurityConfig.java` 上误吞 45 行真代码 —— 因为 `"/api/client/auth/**"` 这个字符串含 `/**`，正则从字符串内部起吃，把 `.requestMatchers(...)` 整块删除。三个删除工具因此都是逐字符状态机（Java 引号+文本块、Python ast+tokenize、TS 模板字符串栈）。
+2. **`@tool` 的 docstring 是运行时数据不是注释**。实测 `Function must have a docstring if description not provided` → `ValueError`，18 个工具全崩。且它承载参数语义（`weekday: 0=周日 … -1=全部`），直接进 LLM 的 tool schema。判据必须是「函数有 `@tool` 装饰器」这个语法事实，不能是「这条注释有没有价值」。
+3. **Grep 在本机有三个静默陷阱**（已写进 `docs/agents/local-env.md`）：`-c` 数行数不数次数（压缩 CSS 永远回 1，据此误判「样式没生成」白跑两轮探针）；`-rlF '/**'` 的 pattern 以 `/` 开头被当路径，递归扫了 `/proc` 输出 11,000 行权限错误。
+
+### Main Changes
+
+- 新增 `scripts/dev/strip_{java,py,ts}_comments.py`：三个字符串/模板字符串感知的删除工具，都支持 `--dry-run`
+- 新增 `scripts/dev/test_strip_comments.py`：34 条回归用例，三个变异均 KILLED
+- Java 21,842 行（-11,183）、Python 29,680（-4,394）、TS 15,431（-211）
+- 新增 `adr/0023-no-code-comments.md`；`quality-guidelines.md` 删掉 162 行 Javadoc 规范换成 6 行约定
+- `pre-commit` 加 Java Javadoc 守卫（`^[[:space:]]*/\*\*`，避免误拦 URL 通配符）
+- CI 新增 `tool-selftest` 一步
+
+### Testing
+
+- [OK] mvn -B test BUILD SUCCESS；pytest 1187 passed；npm test 281 passed；typecheck/lint 干净
+- [OK] 18 个 `@tool` 的 description 逐字未变；两个 CLI `--help` 非空
+- [OK] 变异矩阵 3 条全 KILLED（关掉 in_str / @tool 正则改回带 @ / 不补 pass），每轮 `git diff --stat` 为空证明已还原
+- [OK] 守卫双向验证：真 Javadoc exit=1，`requestMatchers("/api/**")` exit=0
+
+### Status
+
+[OK] Completed
+
+### Next Steps
+
+- 归档本任务
+- 遗留：`11-23-spec-reading-budget` 仍是 planning，与本任务无关

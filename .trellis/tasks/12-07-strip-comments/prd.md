@@ -61,17 +61,29 @@
 
 ## Acceptance Criteria
 
-- [ ] AC1 `grep -rn '/\*\*' backend/business --include='*.java'` 返回空。
-- [ ] AC2 `@tool` 的 18 个 docstring 全部保留；`uv run python -m pytest tests/agent` 通过。
-- [ ] AC3 59 处 `# noqa` 与前 3 处 eslint 指令全部保留；`ruff check` 与 `eslint` 全绿。
-- [ ] AC4 `argparse --help` 对两个 CLI 仍输出非空 description。
-- [ ] AC5 `mvn -B test -f backend/business/pom.xml` BUILD SUCCESS。
-- [ ] AC6 `uv run python -m pytest` 1187 passed；`npm test` 281 passed；`typecheck`、`lint` 干净。
-- [ ] AC7 `quality-guidelines.md` 无 `Javadoc` 字样；`check-doc-facts.mjs` exit 0。
-- [ ] AC8 R5 的两处 spec 引用已改写，不再指向已删除的注释。
-- [ ] AC9 pre-commit 守卫实测：暂存一个含 `/** */` 的 `.java` 文件，钩子 exit 1。
+- [x] AC1 `grep -rn '/\*\*' backend/business --include='*.java'` 返回空。
+- [x] AC2 `@tool` 的 18 个 docstring 全部保留；`uv run python -m pytest tests/agent` 通过。
+- [x] AC3 59 处 `# noqa` 与前 3 处 eslint 指令全部保留；`ruff check` 与 `eslint` 全绿。
+- [x] AC4 `argparse --help` 对两个 CLI 仍输出非空 description。
+- [x] AC5 `mvn -B test -f backend/business/pom.xml` BUILD SUCCESS。
+- [x] AC6 `uv run python -m pytest` 1187 passed；`npm test` 281 passed；`typecheck`、`lint` 干净。
+- [x] AC7 `quality-guidelines.md` 无 `Javadoc` 字样；`check-doc-facts.mjs` exit 0。
+- [x] AC8 R5 的两处 spec 引用已改写，不再指向已删除的注释。
+- [x] AC9 pre-commit 守卫实测：暂存一个含 `/** */` 的 `.java` 文件，钩子 exit 1。
 
 ## Notes
 
 - 分 3 次提交：`pojo/entity`（5,532 行，最大风险点）、`pojo/其余`（2,272 行）、其余 8 模块 + Python + TS + 规范（合计 < 5000）。
 - 仓库已有先例 `09-28-backend-lombok-removal`：当时留了完整 PRD 才能追溯「为什么移除」。本任务的 PRD 起同样作用 —— 一年后没人知道注释是决策删的还是疏忽丢的。
+
+## 完成记录（2026-12-07）
+
+11 个提交，净删 15,788 行（Java 33,025→21,842 / Python 34,074→29,680 / TS 15,642→15,431）。
+
+九个 AC 全部实测。三处实施时才发现的问题：
+
+1. **Java 文本块判定顺序写反** —— `"""` 分支写在 `c == '"'` 之后，永不触发。仓库里 `MinioConfig.java` 有 1 处文本块，靠合成用例才发现。
+2. **`@tool` 判据失效** —— `ast.unparse` 对裸装饰器返回 `'tool'`（无 `@`），我按 `@tool` 写正则，导致 18 个工具的 docstring 全被删。dry-run 后验证 `build_subject_detail_tool(...).description` 才发现。
+3. **pre-commit 守卫误拦 URL** —— 初版 `grep -l '/\*\*'` 把 `requestMatchers("/api/client/**")` 当 Javadoc。收紧为 `^[[:space:]]*/\*\*`。
+
+后续补的 34 条回归测试（`scripts/dev/test_strip_comments.py`）覆盖上述全部，三个变异均 KILLED。
