@@ -7,7 +7,6 @@ _RESOURCES_DIR = Path(__file__).resolve().parents[3] / "resources"
 _PROMPT_DIR = _RESOURCES_DIR / "prompt"
 _PROMPT_CACHE: dict[str, str] = {}
 
-
 def load_prompt(name: str) -> str:
     if name in _PROMPT_CACHE:
         return _PROMPT_CACHE[name]

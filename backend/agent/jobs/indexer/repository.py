@@ -12,12 +12,9 @@ from sqlalchemy.orm.exc import NoResultFound
 from app.rag.profile_source import SubjectProfileQuery
 from jobs.queue import JobQueue, policy_for
 
-
-# 由 jobs/queue.py 的策略派生，避免同一组数字存在两份。
 _POLICY = policy_for("RAG_INDEX")
 MAX_ATTEMPTS = _POLICY.max_attempts
 RUNNING_LEASE_SECONDS = _POLICY.lease_seconds
-
 
 @dataclass(frozen=True)
 class IndexJob:
@@ -28,7 +25,6 @@ class IndexJob:
     attempts: int
     status: str
     lease_updated_at: datetime | None = None
-
 
 @dataclass(frozen=True)
 class IndexSubject:
@@ -49,9 +45,7 @@ class IndexSubject:
     type: int
     nsfw: bool
 
-
 class IndexJobRepository:
-    """MySQL 是索引进度的权威来源，Redis 从不反向决定任务状态。"""
 
     def __init__(
         self,
@@ -67,9 +61,7 @@ class IndexJobRepository:
         self._trusted_tag_min_count = trusted_tag_min_count if trusted_tag_min_count is not None else int(
             os.getenv("RAG_TRUSTED_TAG_MIN_COUNT", "100")
         )
-        # 读投影只有一份（app.rag.profile_source）：与 importer 共用，否则 content_hash 会漂移。
         self._profile_query = SubjectProfileQuery(session, trusted_tag_min_count=self._trusted_tag_min_count)
-        # job 状态机只有一份（jobs/queue.py）；本类只做索引特有的投影。
         self._queue = JobQueue(session, now=self._now)
         self._policy = _POLICY
 
@@ -96,11 +88,9 @@ class IndexJobRepository:
         ]
 
     def load_subject(self, job: IndexJob) -> IndexSubject:
-        """索引只面向可检索条目：type/nsfw 门控在这里显式声明，不再藏在 SQL 尾巴里。"""
         with self._session.begin():
             row = self._profile_query.read(job.subject_id, indexable_only=True)
         if row is None:
-            # 保持既有失败语义：调用方按「实体已不存在/不可索引」处理，不重试。
             raise NoResultFound(f"subject {job.subject_id} 不可索引或不存在")
         source = row.source
         meta = row.meta
@@ -124,12 +114,6 @@ class IndexJobRepository:
         )
 
     def upsert_search_document(self, job: IndexJob, subject: IndexSubject, profile: Any) -> None:
-        """在写入 Vector Set 之前先持久化 MySQL 词法影子。
-
-        该投影可重建，且永远不会成为权威来源；
-        把它放在同一个 worker 事务边界内，
-        可让失败的 Redis 写入可重试，且不丢失词法部分。
-        """
         now = _datetime_seconds(self._now())
         aliases = "\n".join(subject.aliases)
         lexical_text = "\n".join((profile.text, subject.summary, *subject.meta_tags, *subject.credits, *subject.relations))
@@ -162,7 +146,6 @@ class IndexJobRepository:
         return self._lease_session_factory is not None
 
     def renew_lease(self, job_id: int, *, lease_updated_at: datetime | None) -> datetime | None:
-        """在独立短事务中续租；未匹配说明所有权已被回收。"""
         if lease_updated_at is None:
             return None
         session = self._lease_session_factory() if self._lease_session_factory is not None else self._session
@@ -208,8 +191,5 @@ def _error_details(error: Exception) -> tuple[str, str]:
     message = re.sub(r"//[^@/\s]*:[^@/\s]+@", "//***:***@", message)
     return type(error).__name__[:64], f"{type(error).__name__}: {message}"[:512]
 
-
 def _datetime_seconds(value: datetime) -> datetime:
     return value.replace(microsecond=0)
-
-

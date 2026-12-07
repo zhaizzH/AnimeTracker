@@ -1,12 +1,7 @@
-"""调度器单元测试。
-
-验证 due_all_jobs 时间窗口、重叠保护、进程重启行为。
-"""
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-
 
 from jobs.scheduler.main import (
     ImportScheduler,
@@ -21,16 +16,13 @@ from jobs.scheduler.main import (
     SHANGHAI,
 )
 
-
 def _at(hour: int, minute: int = 0, *, weekday: int | None = None, day: int = 1, month: int = 9) -> datetime:
-    """构造 Asia/Shanghai 时间点的辅助函数。weekday=None 时不调整日期。"""
     base = datetime(2026, month, day, hour, minute, tzinfo=SHANGHAI)
     if weekday is not None:
         current_weekday = base.weekday()
         delta = (weekday - current_weekday) % 7
         base = base + timedelta(days=delta)
     return base
-
 
 class TestDueJobs:
     def test_import_at_03_00(self):
@@ -40,7 +32,6 @@ class TestDueJobs:
         assert jobs[0].mode == "recent"
 
     def test_weekly_import_sunday_04_00(self):
-        # 周日 weekday=6
         now = _at(4, 0, weekday=6)
         jobs = due_jobs(now)
         assert any(j.mode == "weekly_since" for j in jobs)
@@ -53,7 +44,6 @@ class TestDueJobs:
     def test_no_jobs_at_random_time(self):
         now = _at(14, 30)
         assert due_jobs(now) == []
-
 
 class TestDueAllJobs:
     def test_indexer_at_02_00_with_version(self):
@@ -82,7 +72,6 @@ class TestDueAllJobs:
         jobs = due_all_jobs(now)
         assert any(j.job_type == JobType.IMPORT for j in jobs)
 
-
 class TestNextRunAt:
     def test_returns_future_time(self):
         now = datetime(2026, 9, 3, 10, 0, tzinfo=SHANGHAI)
@@ -95,7 +84,6 @@ class TestNextRunAt:
         assert "import" in result
         assert "indexer" in result
         assert "backfill" in result
-
 
 class TestJobScheduler:
     def test_starts_indexer_at_02(self):
@@ -115,7 +103,7 @@ class TestJobScheduler:
 
         class FakeProcess:
             def poll(self):
-                return None  # 仍在运行
+                return None
 
         def fake_run(job: ScheduledJob):
             nonlocal call_count
@@ -127,18 +115,15 @@ class TestJobScheduler:
         scheduler.run_due(now)
         assert call_count == 1
 
-        # 同一分钟再次调用不会启动新实例
         scheduler.run_due(now)
         assert call_count == 1
 
-        # 下一天同一时间，前一次仍在运行 → 重叠保护
         next_day = now + timedelta(days=1)
         scheduler.run_due(next_day)
-        assert call_count == 1  # 被跳过
+        assert call_count == 1
 
     def test_completed_job_allows_next_schedule(self):
         class FakeProcess:
-            """首次 poll 即返回 0，模拟任务在两次调度间完成。"""
 
             def poll(self):
                 return 0
@@ -155,7 +140,6 @@ class TestJobScheduler:
         scheduler.run_due(now)
         assert len(processes) == 1
 
-        # 下一天：_poll_completed 发现已完成 → 移除 → 无重叠 → 启动新任务
         next_day = now + timedelta(days=1)
         scheduler.run_due(next_day)
         assert len(processes) == 2
@@ -186,7 +170,6 @@ class TestJobScheduler:
         now = _at(2, 0)
         scheduler.run_due(now)
         assert "indexer" in scheduler.running_jobs
-
 
 class TestImportSchedulerBackwardCompat:
     def test_import_scheduler_still_works(self):

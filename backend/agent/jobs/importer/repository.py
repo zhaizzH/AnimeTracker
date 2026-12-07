@@ -1,4 +1,3 @@
-"""导入器的单条目事务仓储。"""
 
 from __future__ import annotations
 
@@ -30,7 +29,6 @@ from jobs.importer.db import upsert_episodes, upsert_relations, upsert_tags
 from jobs.importer.normalize import MAIN_CREDIT_ROLES, CharacterSummary, NormalizedSubject, PersonSummary
 from jobs.importer.storage import CoverResult
 
-
 @dataclass(frozen=True)
 class ImportBundle:
     subject: NormalizedSubject
@@ -39,8 +37,6 @@ class ImportBundle:
     relations: tuple[dict, ...] = ()
     persons: tuple[PersonSummary, ...] = ()
     characters: tuple[CharacterSummary, ...] = ()
-    # 只有上游响应完整完成后才替换集合。
-    # 默认值保留了旧 ImportBundle API，供只导入 subject 与 episodes 的调用方使用。
     aliases_complete: bool = True
     tags_complete: bool = True
     meta_tags_complete: bool = True
@@ -50,13 +46,11 @@ class ImportBundle:
     relations_complete: bool = True
     import_record_id: int | None = None
 
-
 @dataclass(frozen=True)
 class ImportWriteResult:
     subject_id: int
     content_hash: str
     index_status: Literal["PENDING", "UNCHANGED"]
-
 
 @dataclass(frozen=True)
 class ImportCheckpoint:
@@ -85,9 +79,7 @@ class ImportCheckpoint:
             raise ValueError("导入断点格式无效")
         return cls(value["mode"], value["offset"], last_subject_id, value["scannedIdsSha256"])
 
-
 class ImportRepository:
-    """保持导入数据与向量任务一致的最小写入边界。"""
 
     def __init__(
         self,
@@ -103,14 +95,10 @@ class ImportRepository:
         self._trusted_tag_min_count = trusted_tag_min_count if trusted_tag_min_count is not None else int(
             os.getenv("RAG_TRUSTED_TAG_MIN_COUNT", "100")
         )
-        # 读投影只有一份（app.rag.profile_source）：与 indexer 共用，否则 content_hash 会漂移。
         self._profile_query = SubjectProfileQuery(session, trusted_tag_min_count=self._trusted_tag_min_count)
-        # job 状态机只有一份（jobs/queue.py）；本类只负责在导入事务里发起入队。
         self._queue = JobQueue(session)
         self._search_policy = policy_for("SEARCH_INDEX")
         self._rag_policy = policy_for("RAG_INDEX")
-        # 旧 Subject 兼容队列的退役开关（阅 README「旧索引链路退役计划」）。
-        # 默认开启；置 false 后导入只登记 SEARCH_INDEX。
         self._legacy_queue_enabled = _env_flag(os.getenv("RAG_LEGACY_QUEUE_ENABLED"), default=True)
 
     def write_bundle(self, bundle: ImportBundle, index_version: str) -> ImportWriteResult:
@@ -129,8 +117,6 @@ class ImportRepository:
             actor_summaries = _unique_actor_summaries(characters)
             for source_id, local_id in self._upsert_persons(actor_summaries, bundle.import_record_id).items():
                 person_ids.setdefault(source_id, local_id)
-            # persons 接口返回的演职员信息完整保留，
-            # 包括不属于旧版六职务 UI 子集的职务。
             if bundle.persons_complete:
                 self._upsert_subject_person_credits(subject_id, bundle.subject, person_ids)
 
@@ -142,8 +128,6 @@ class ImportRepository:
             if bundle.episodes_complete:
                 self._replace_episodes(subject_id, list(bundle.episodes))
             if bundle.relations_complete:
-                # 当关联 subject 在本地不存在时 upsert_relations 返回 False；
-                # 它有意保持旧集合不变。
                 upsert_relations(self._session, subject_id, list(bundle.relations))
             profile_row = self._profile_query.read(subject_id)
             if profile_row is None:
@@ -156,10 +140,6 @@ class ImportRepository:
                 if self._legacy_queue_enabled
                 else "UNCHANGED"
             )
-            # 为在线索引保留旧的 Subject 队列，同时为每个可检索实体
-            # 发布一个确定性任务。该辅助方法直接复用当前事务
-            # （而不是独立的 SearchIndexJobRepository——
-            # 后者会自行开启事务，无法在此嵌套）。
             self._upsert_search_index_job(
                 EntityKind.SUBJECT,
                 subject_id,
@@ -199,13 +179,6 @@ class ImportRepository:
         persons_complete: bool,
         characters_complete: bool,
     ) -> None:
-        """仅对完整的上游数据集发布 Person/Character 任务。
-
-        当 Character 接口完整时，演员摘要可作为合法的 Person 输入，
-        即使独立的 Subject persons 接口不完整。档案的关系字段
-        在边写入之后读取，因此索引器重试时会从 MySQL
-        计算出相同的文本/哈希。
-        """
         person_sources: dict[int, PersonSummary] = {}
         if persons_complete:
             person_sources.update({person.bangumi_id: person for person in persons})
@@ -235,7 +208,6 @@ class ImportRepository:
         index_version: str,
         episodes: tuple[dict, ...],
     ) -> None:
-        """只发布属于已完成响应的剧集行。"""
         if not episodes:
             return
         bangumi_ids = tuple(
@@ -345,7 +317,6 @@ class ImportRepository:
     def _upsert_persons(
         self, persons: tuple[PersonSummary, ...], import_record_id: int | None = None
     ) -> dict[int, int]:
-        """写入摘要实体并入队详情任务，且不阻塞 Subject。"""
         now = datetime.now()
         ids: dict[int, int] = {}
         for person in persons:
@@ -393,7 +364,6 @@ class ImportRepository:
     def _upsert_characters(
         self, characters: tuple[CharacterSummary, ...], import_record_id: int | None = None
     ) -> dict[int, int]:
-        """写入角色摘要及其独立详情任务。"""
         now = datetime.now()
         ids: dict[int, int] = {}
         for character in characters:
@@ -437,7 +407,6 @@ class ImportRepository:
         return ids
 
     def _enqueue_detail_job(self, entity_kind: str, entity_id: int, source_id: int, now: datetime) -> None:
-        # 导入侧的保护语义：已完成/已放弃/正被认领的行不被重置（见 queue.enqueue_detail）。
         self._queue.enqueue_detail(
             policy_for("ENTITY_DETAIL"),
             entity_kind=entity_kind,
@@ -447,7 +416,6 @@ class ImportRepository:
         )
 
     def _replace_free_tags(self, subject_id: int, subject: NormalizedSubject) -> None:
-        """仅在 Subject 响应完整后才替换标签。"""
         upsert_tags(self._session, subject_id, [tag.__dict__ for tag in subject.free_tags])
         names = [tag.name for tag in subject.free_tags]
         if names:
@@ -464,7 +432,6 @@ class ImportRepository:
             )
 
     def _replace_episodes(self, subject_id: int, episodes: list[dict]) -> None:
-        """在所有分页都成功读取后才替换剧集。"""
         upsert_episodes(self._session, subject_id, episodes)
         ids = [episode.get("id") for episode in episodes if episode.get("id")]
         if ids:
@@ -481,17 +448,12 @@ class ImportRepository:
         self, subject_id: int, subject: NormalizedSubject, person_ids: dict[int, int]
     ) -> None:
         now = datetime.now()
-        # 先把所有旧边标记为失效；下方重新激活精确的自然键，
-        # 使删除与去重处理具备确定性。
         self._session.execute(
             text("UPDATE subject_person_credit SET source_active=0, updated_at=:now WHERE subject_id=:subject_id"),
             {"subject_id": subject_id, "now": now},
         )
         for order, credit in enumerate(subject.credits):
             local_id = person_ids.get(credit.person_id)
-            # 未解析到 person 表的 credit 写占位行：person_id=NULL + name 存占位名。
-            # 已解析行 person_id=FK + name=NULL。两分支都必须保留上游 person_type
-            # （person 表本身也存公司/组合），硬编码 PERSON 会丢掉 ORGANIZATION 语义。
             relation = "MAIN" if credit.role in MAIN_CREDIT_ROLES else "SUB"
             if local_id is None:
                 person_id, name = None, credit.name
@@ -643,7 +605,6 @@ class ImportRepository:
                 ),
                 {"subject_id": subject_id, "name": alias.name, "source": alias.kind, "now": now},
             )
-        # replace-set: 失效不在新集合中的旧别名
         deactivate_sql = text(
             "UPDATE subject_alias SET source_active=0, updated_at=:now "
             "WHERE subject_id=:subject_id AND source_active=1 AND name NOT IN :active_names"
@@ -666,7 +627,6 @@ class ImportRepository:
                 ),
                 {"subject_id": subject_id, "name": name, "now": now},
             )
-        # replace-set: 失效不在新集合中的旧标签
         deactivate_sql = text(
             "UPDATE subject_meta_tag SET source_active=0 "
             "WHERE subject_id=:subject_id AND source_active=1 AND name NOT IN :active_names"
@@ -700,7 +660,6 @@ class ImportRepository:
             content_hash=profile.content_hash,
             payload=payload,
         )
-        # COMPLETED 与 UNCHANGED 对导入方都意味着「不用重跑」。
         return "PENDING" if result == "PENDING" else "UNCHANGED"
 
     def _upsert_index_job(
@@ -724,14 +683,11 @@ class ImportRepository:
         return "PENDING" if result == "PENDING" else "UNCHANGED"
 
 def _env_flag(value: str | None, *, default: bool) -> bool:
-    """环境变量布尔开关：未设置取 default，其余按显式假值判定。"""
     if value is None:
         return default
     return value.strip().lower() not in {"0", "false", "no", "off"}
 
-
 def _json_values(value: object) -> tuple[str, ...]:
-    """读取 JSON 列表，且不让格式错误的详情数据中断导入。"""
     if not value:
         return ()
     if isinstance(value, (list, tuple)):
@@ -744,9 +700,7 @@ def _json_values(value: object) -> tuple[str, ...]:
         return ()
     return tuple(str(item) for item in parsed if item)
 
-
 def _unique_actor_summaries(characters: tuple[CharacterSummary, ...]) -> tuple[PersonSummary, ...]:
-    """展平演员摘要，同时保持来源顺序并对 ID 去重。"""
     result: list[PersonSummary] = []
     seen: set[int] = set()
     for character in characters:

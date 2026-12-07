@@ -24,14 +24,12 @@ LOCAL_PROMPT_PATHS = {
     "admin_agent_prompt": "admin/admin_agent_prompt.md",
 }
 
-
 class RedisPromptRepository:
     def __init__(self, redis_url: str):
         self._redis_url = redis_url
         self._snapshot: dict[str, str] = {}
 
     def initialize_snapshot(self) -> None:
-        """从 Redis 批量加载托管提示词;任一失败仅告警,不中断启动。"""
         try:
             r = self._redis()
         except Exception as exc:
@@ -72,7 +70,6 @@ class RedisPromptRepository:
         return self.get(key)
 
     def refresh_snapshot(self, key: str) -> None:
-        """刷新单条托管提示词;key 不存在或非法则从快照移除。"""
         if key not in MANAGED_PROMPT_KEYS:
             return
         try:

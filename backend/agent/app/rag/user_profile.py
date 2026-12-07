@@ -6,10 +6,8 @@ import hashlib
 import math
 from typing import Any, Callable, Sequence
 
-
 _WEIGHTS = {1: 0.35, 2: 1.0, 3: 1.0, 4: 0.0, 5: -0.75}
 _VECTOR_DIMENSIONS = 1024
-
 
 @dataclass(frozen=True)
 class CollectionItem:
@@ -17,7 +15,6 @@ class CollectionItem:
     type: int
     rate: int | float | None = None
     ep_status: int | None = None
-
 
 @dataclass(frozen=True)
 class UserPreference:
@@ -32,21 +29,16 @@ class UserPreference:
             raise ValueError("用户画像必须是 1024 维有限 Float32 向量")
         object.__setattr__(self, "vector", vector)
 
-
 VectorLookup = Callable[[int], Sequence[float] | None]
 
-
 def collection_version(items: Sequence[CollectionItem]) -> str:
-    """返回与返回顺序无关的收藏快照摘要。"""
     rows = sorted(
         f"{int(item.subject_id)}:{int(item.type)}:{_value(item.rate)}:{_value(item.ep_status)}"
         for item in items
     )
     return hashlib.sha256("\n".join(rows).encode()).hexdigest()
 
-
 def build_preference(items: Sequence[CollectionItem], *, vector_lookup: VectorLookup) -> UserPreference | None:
-    """用既有条目向量构建归一化偏好，不调用嵌入服务。"""
     version = collection_version(items)
     excludes = tuple(sorted({int(item.subject_id) for item in items}))
     weighted: list[tuple[float, tuple[float, ...]]] = []
@@ -77,7 +69,6 @@ def build_preference(items: Sequence[CollectionItem], *, vector_lookup: VectorLo
         collection_version=version,
     )
 
-
 def _float32_vector(values: Sequence[float] | None) -> tuple[float, ...] | None:
     if values is None:
         return None
@@ -89,7 +80,6 @@ def _float32_vector(values: Sequence[float] | None) -> tuple[float, ...] | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return tuple(encoded) if all(math.isfinite(value) for value in encoded) else None
-
 
 def _value(value: Any) -> str:
     return "" if value is None else str(value)

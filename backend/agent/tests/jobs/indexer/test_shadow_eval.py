@@ -1,4 +1,3 @@
-"""只读候选版本评估适配器的测试。"""
 
 from types import SimpleNamespace
 
@@ -13,7 +12,6 @@ from jobs.indexer.shadow_eval import (
     build_shadow_sql,
 )
 from tests.evals.schemas import GoldenCase
-
 
 def test_shadow_sql_is_version_scoped_and_parameterized():
     query = RetrievalQuery.model_validate(
@@ -33,7 +31,6 @@ def test_shadow_sql_is_version_scoped_and_parameterized():
     assert params["exclude_0"] == 9
     assert "动画" not in sql
 
-
 @pytest.mark.parametrize(
     ("quarter", "month_from", "month_to"),
     [
@@ -51,7 +48,6 @@ def test_shadow_sql_maps_quarter_to_calendar_months(quarter, month_from, month_t
     assert params["quarter_month_from"] == month_from
     assert params["quarter_month_to"] == month_to
 
-
 def test_shadow_sql_supports_filter_only_cases_without_match_expression():
     query = RetrievalQuery.model_validate({"year_from": 2024, "year_to": 2024})
     sql, params = build_shadow_sql(query, index_version="candidate-v1")
@@ -61,13 +57,11 @@ def test_shadow_sql_supports_filter_only_cases_without_match_expression():
     assert params["year_to"] == 2024
     assert "ORDER BY s.score DESC, s.rating_total DESC, s.id ASC" in sql
 
-
 def test_shadow_sql_uses_lexical_then_stable_subject_order_for_keyword_cases():
     query = RetrievalQuery.model_validate({"keywords": ["动画"]})
     sql, _ = build_shadow_sql(query, index_version="v1")
 
     assert "ORDER BY lexical_score DESC, s.score DESC, s.rating_total DESC, s.id ASC" in sql
-
 
 def test_shadow_lexical_search_does_not_read_active_release(monkeypatch):
     statements = []
@@ -95,7 +89,6 @@ def test_shadow_lexical_search_does_not_read_active_release(monkeypatch):
     assert payload["indexVersion"] == "shadow-v1"
     assert payload["candidates"][0]["subjectId"] == 7
     assert all("search_index_release" not in statement for statement in statements)
-
 
 def test_shadow_report_defaults_to_shadow_only_and_rejects_failed_candidate():
     report = ShadowEvalReport(
@@ -151,7 +144,6 @@ def test_shadow_report_defaults_to_shadow_only_and_rejects_failed_candidate():
             },
         )
 
-
 def test_release_candidate_status_requires_clean_required_eval():
     report = ShadowEvalReport(
         status="RELEASE_CANDIDATE",
@@ -180,11 +172,9 @@ def test_release_candidate_status_requires_clean_required_eval():
     )
     assert report.status == "RELEASE_CANDIDATE"
 
-
 def test_invalid_version_is_rejected():
     with pytest.raises(ValueError):
         build_shadow_sql(RetrievalQuery.model_validate({"keywords": ["甲"]}), index_version="v:1")
-
 
 def test_airing_and_finished_filters_are_fail_closed_for_future_episodes():
     airing_sql, airing_params = build_shadow_sql(
@@ -200,7 +190,6 @@ def test_airing_and_finished_filters_are_fail_closed_for_future_episodes():
     assert "e.status='NA' OR e.airdate > :today" in finished_sql
     assert airing_params["today"] == finished_params["today"]
 
-
 def test_multiple_subject_profiles_are_rejected_instead_of_limited():
     class Result:
         def scalars(self):
@@ -212,7 +201,6 @@ def test_multiple_subject_profiles_are_rejected_instead_of_limited():
 
     with pytest.raises(ValueError, match="多个 SUBJECT profile_version"):
         _single_subject_profile(Connection(), "v1")
-
 
 def test_required_pass_uses_must_contain_as_hard_requirement():
     case = GoldenCase.model_validate(

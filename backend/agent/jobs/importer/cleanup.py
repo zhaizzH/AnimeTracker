@@ -1,4 +1,3 @@
-"""显式摘要确认后的最小数据修复执行器。"""
 
 from __future__ import annotations
 
@@ -13,16 +12,13 @@ from sqlalchemy import text
 
 from .quality import CATEGORIES, database_fingerprint, git_state, minio_fingerprint
 
-
 class ConfirmationMismatch(RuntimeError):
-    """执行前状态与已审批报告不一致。"""
-
+    pass
 
 @dataclass(frozen=True)
 class CleanupResult:
     applied: int
     manual_review: int
-
 
 def apply_cleanup_plan(path: str | Path, confirm_sha256: str | None, db, minio, *, commit: str | None = None, dirty: bool | None = None) -> CleanupResult:
     target = Path(path)
@@ -45,7 +41,6 @@ def apply_cleanup_plan(path: str | Path, confirm_sha256: str | None, db, minio, 
         raise ConfirmationMismatch("数据库指纹已变化")
     if payload["minioFingerprint"] != minio_fingerprint(minio):
         raise ConfirmationMismatch("MinIO 指纹已变化")
-    # SQLAlchemy 的只读 fingerprint 查询会开启事务；结束它后每个目标才能各自提交。
     if hasattr(db, "commit"):
         db.commit()
 
@@ -64,7 +59,6 @@ def apply_cleanup_plan(path: str | Path, confirm_sha256: str | None, db, minio, 
             applied += 1
     return CleanupResult(applied, manual_review)
 
-
 def _delete_database_target(db, item: Mapping[str, Any]) -> None:
     statements = {
         "NON_ANIME": "DELETE FROM subject WHERE id=:id",
@@ -77,7 +71,6 @@ def _delete_database_target(db, item: Mapping[str, Any]) -> None:
         raise ConfirmationMismatch("报告包含不支持的数据库删除操作")
     with db.begin():
         db.execute(text(statement), {"id": int(item["target"])})
-
 
 def _apply_database_action(db, item: Mapping[str, Any]) -> None:
     category, action = item["category"], item["action"]
@@ -92,7 +85,6 @@ def _apply_database_action(db, item: Mapping[str, Any]) -> None:
         else:
             raise ConfirmationMismatch("报告包含不支持的修复动作")
 
-
 def _delete_reported_object(minio, target: object) -> None:
     if not isinstance(target, str) or not target.startswith("covers/") or any(char in target for char in "*?\\") or "://" in target:
         raise ConfirmationMismatch("未引用对象目标无效")
@@ -104,7 +96,6 @@ def _delete_reported_object(minio, target: object) -> None:
     if not bucket:
         raise ConfirmationMismatch("删除操作需要 MinIO bucket 名称")
     client.remove_object(bucket, target)
-
 
 def _validate_report(payload: object) -> None:
     expected = {"generatedAt", "commit", "dirty", "databaseFingerprint", "minioFingerprint", "counts", "items"}
@@ -125,7 +116,6 @@ def _validate_report(payload: object) -> None:
     if any(not isinstance(payload["counts"][category], int) or isinstance(payload["counts"][category], bool) or payload["counts"][category] < 0 or payload["counts"][category] != actual_counts[category] for category in CATEGORIES):
         raise ConfirmationMismatch("质量报告计数与条目不匹配")
 
-
 def _validate_item(item: Mapping[str, Any]) -> None:
     category, action, target, details = item["category"], item["action"], item["target"], item["details"]
     rules = {
@@ -145,7 +135,6 @@ def _validate_item(item: Mapping[str, Any]) -> None:
         raise ConfirmationMismatch("缺少封面的详情无效")
     if category == "EPISODE_STATUS_DRIFT" and details.get("expectedStatus") not in {"Air", "Today", "NA"}:
         raise ConfirmationMismatch("剧集状态详情无效")
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="应用已批准的 RAG 数据质量报告")
@@ -173,7 +162,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print(json.dumps({"applied": result.applied, "manualReview": result.manual_review}))
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -12,8 +12,6 @@ from app.chat.pending_action import CollectionProgressPendingAction
 from app.agent.client.actions.previewable import Clear, Keep, PreviewableAction, Replace
 from app.agent.client.actions.collection_state import require_user as _require_user
 
-
-
 def _preview_data_to_pending_action(data: dict, user: UserInfo) -> CollectionProgressPendingAction:
     return CollectionProgressPendingAction(
         type="COLLECTION_PROGRESS_UPDATE",
@@ -23,9 +21,7 @@ def _preview_data_to_pending_action(data: dict, user: UserInfo) -> CollectionPro
         items=data.get("items", []),
     )
 
-
 class CollectionProgressPreviewable(PreviewableAction[CollectionProgressPendingAction]):
-    """追番进度写链路的 execute 差异点：PREVIEW_CHANGED 时 REPLACE，其他按 state/错误码分类。"""
 
     pending_type = "COLLECTION_PROGRESS_UPDATE"
 
@@ -42,7 +38,6 @@ class CollectionProgressPreviewable(PreviewableAction[CollectionProgressPendingA
 
     def classify_result(self, *, result, pending: CollectionProgressPendingAction, user: UserInfo):
         if not isinstance(result, dict):
-            # 无响应体即无状态可依据：保留动作，原样返回供上层判断。
             return Keep(), result
         if result.get("error"):
             if result.get("code") == 404 or (
@@ -59,7 +54,6 @@ class CollectionProgressPreviewable(PreviewableAction[CollectionProgressPendingA
             return Keep(), result
         return Keep(), result
 
-
 def build_collection_progress_tools(business: BusinessGateway):
     action = CollectionProgressPreviewable(business)
 
@@ -74,7 +68,6 @@ def build_collection_progress_tools(business: BusinessGateway):
         data = result_payload(
             business.for_user(user.token).request("POST", "/api/client/collections/progress-preview")
         )
-        # 网关对空成功信封返回 None（business_http.py:68），非 dict 即无可用预览。
         if isinstance(data, dict) and not data.get("error") and data.get("previewId"):
             emit_pending_action_set(_preview_data_to_pending_action(data, user))
         return data

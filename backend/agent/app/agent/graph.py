@@ -12,14 +12,12 @@ from app.agent.navigation_emitter import build_navigation_emitter
 from app.agent.routing import ALLOWED_TARGETS, RouteTarget
 from app.agent.state import AgentState
 
-# 域节点注册表：target 是唯一来源，这里只声明「哪个 target 由哪个工厂建」。
 _DOMAIN_NODES = {
     RouteTarget.SEARCH.value: build_search_agent,
     RouteTarget.DISCOVER.value: build_discover_agent,
     RouteTarget.RECOMMEND.value: build_recommend_agent,
 }
 
-# 导入期失败，而不是第一个请求期失败：漏注册一个域节点 = 启动就炸。
 if set(_DOMAIN_NODES) != set(ALLOWED_TARGETS):
     raise RuntimeError(
         f"_DOMAIN_NODES 与 ALLOWED_TARGETS 不一致："
@@ -27,13 +25,11 @@ if set(_DOMAIN_NODES) != set(ALLOWED_TARGETS):
         f"多 {sorted(set(_DOMAIN_NODES) - set(ALLOWED_TARGETS))}"
     )
 
-
 def _route_from_entry(state: AgentState) -> str:
     user = state.get("user")
     if user is not None and getattr(user, "role", None) == "ADMIN":
         return "admin_agent"
     return "gateway_router"
-
 
 def _route_from_gateway(state: AgentState) -> str:
     routing = state.get("routing") or {}
@@ -41,7 +37,6 @@ def _route_from_gateway(state: AgentState) -> str:
     if target not in ALLOWED_TARGETS:
         raise ValueError(f"gateway_router 必须提供有效的 route_target，实际为 {target!r}")
     return target
-
 
 def _route_after_domain(state: AgentState) -> str:
     return "navigation_emitter" if state.get("navigation_intent") else END

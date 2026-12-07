@@ -10,9 +10,7 @@ from app.chat.user import UserInfo
 
 _USER = UserInfo(user_id=2, username="tester", role="USER", token="token")
 
-
 class _Business(HttpBusinessGateway):
-    """拦 ``request`` 的替身；``for_user`` 走真实网关。"""
 
     def __init__(self) -> None:
         super().__init__("http://test")
@@ -21,7 +19,6 @@ class _Business(HttpBusinessGateway):
         assert method == "GET"
         assert path.endswith("/collections/84")
         return None
-
 
 def test_empty_collection_response_creates_pending_item() -> None:
     preview = build_wishlist_tools(_Business())[0]
@@ -39,9 +36,7 @@ def test_empty_collection_response_creates_pending_item() -> None:
     assert pending.action is not None
     assert [item.subject_id for item in pending.action.items] == [84]
 
-
 def test_indeterminate_write_reconciles_instead_of_retrying() -> None:
-    """超时的写可能已生效：读一次收藏状态，已收藏即算成功，绝不直接重试。"""
     from app.adapters.business_envelope import classify
     from app.adapters.business_http import HttpBusinessGateway
     from app.agent.client.actions.wishlist import WishlistPreviewable
@@ -56,7 +51,7 @@ def test_indeterminate_write_reconciles_instead_of_retrying() -> None:
             if method == "POST":
                 self.posts += 1
                 return classify({"error": True, "message": "后端服务超时"}, timed_out=True)
-            return {"type": 3}  # GET：已收藏（在看）
+            return {"type": 3}
 
     business = _TimeoutBusiness()
     action = WishlistPreviewable(business)

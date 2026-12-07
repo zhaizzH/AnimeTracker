@@ -11,9 +11,7 @@ _WEEKDAY_LABELS = ("星期一", "星期二", "星期三", "星期四", "星期�
 try:
     _AGENT_TZ = ZoneInfo(DEFAULT_AGENT_TIME_ZONE)
 except ZoneInfoNotFoundError:
-    # Windows 无系统时区库且未安装 tzdata;Asia/Shanghai 恒为 UTC+8
     _AGENT_TZ = datetime.timezone(datetime.timedelta(hours=8))
-
 
 def _build_current_time_info(now: datetime.datetime | None = None) -> dict:
     timezone = _AGENT_TZ
@@ -28,7 +26,6 @@ def _build_current_time_info(now: datetime.datetime | None = None) -> dict:
         "weekday": weekday,
         "display_text": f"当前北京时间:{date_text} {time_text}({weekday})",
     }
-
 
 @tool(
     description=(

@@ -1,9 +1,7 @@
 from app.admin.ports import JobLauncher
 
-
 class ImportAlreadyRunning(Exception):
-    """已有导入子进程存活，触发被拒绝。"""
-
+    pass
 
 class ImportService:
     def __init__(self, launcher: JobLauncher):

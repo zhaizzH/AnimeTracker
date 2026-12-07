@@ -1,4 +1,3 @@
-"""Importer -> SEARCH_INDEX outbox 契约测试。"""
 
 from __future__ import annotations
 
@@ -15,9 +14,7 @@ from jobs.importer.repository import ImportBundle, ImportRepository
 from jobs.importer.storage import CoverResult
 from tests.jobs._sql_stub import StubResult, StubSession
 
-
 class _StubProfileQuery:
-    """替代 SubjectProfileQuery：本用例只关心 outbox 入队，不关心 SQL。"""
 
     def __init__(self, source):
         self._source = source
@@ -34,7 +31,6 @@ class _StubProfileQuery:
             ),
         )
 
-
 EPISODE_ROW = {
     "id": 1001,
     "bangumi_ep_id": 10001,
@@ -47,9 +43,7 @@ EPISODE_ROW = {
     "subject_title": "Test Anime",
 }
 
-
 def _Session(existing: dict | None = None):
-    """已存在行由 `existing` 给出；其余语句按写语句处理（rowcount=1）。"""
     return StubSession(
         default=StubResult(rowcount=1),
         responses={
@@ -59,12 +53,10 @@ def _Session(existing: dict | None = None):
         },
     )
 
-
 def _BundleSession(existing: dict | None = None):
     return _Session(existing).add_response(
         "FROM episode e JOIN subject s", StubResult(rows=[EPISODE_ROW])
     )
-
 
 def _profile():
     return build_person_profile(
@@ -72,7 +64,6 @@ def _profile():
         "text-embedding-v4",
         1024,
     )
-
 
 def test_search_outbox_insert_is_idempotent_and_keeps_profile_metadata():
     session = _Session()
@@ -88,7 +79,6 @@ def test_search_outbox_insert_is_idempotent_and_keeps_profile_metadata():
     assert values["content_hash"] == profile.content_hash
     assert profile.schema_version in values["payload"]
 
-
 def test_search_outbox_completed_same_hash_does_not_reset_task():
     profile = _profile()
     session = _Session({"id": 11, "content_hash": profile.content_hash, "status": "COMPLETED"})
@@ -97,7 +87,6 @@ def test_search_outbox_completed_same_hash_does_not_reset_task():
     assert repo._upsert_search_index_job(EntityKind.PERSON, 7, "v1", profile) == "UNCHANGED"
     assert not any("INSERT INTO job" in sql for sql, _ in session.calls)
     assert not any("UPDATE job" in sql for sql, _ in session.calls)
-
 
 def test_search_outbox_failed_same_hash_is_requeued():
     profile = _profile()
@@ -108,7 +97,6 @@ def test_search_outbox_failed_same_hash_is_requeued():
     update = next(values for sql, values in session.calls if "UPDATE job" in sql)
     assert update["content_hash"] == profile.content_hash
     assert profile.schema_version in update["payload"]
-
 
 def test_incomplete_entity_responses_publish_no_person_or_character_tasks():
     session = _Session()
@@ -136,7 +124,6 @@ def test_incomplete_entity_responses_publish_no_person_or_character_tasks():
 
     assert jobs == []
     assert session.calls == []
-
 
 def test_write_bundle_publishes_legacy_and_generic_outboxes_for_complete_entities(monkeypatch):
     subject = normalize_subject(
@@ -218,13 +205,7 @@ def test_write_bundle_publishes_legacy_and_generic_outboxes_for_complete_entitie
         (EntityKind.EPISODE, 1001, "episode-profile-v1"),
     ]
 
-
 def test_legacy_queue_switch_stops_registering_rag_index(monkeypatch):
-    """RAG_LEGACY_QUEUE_ENABLED=false 后导入只登记 SEARCH_INDEX，旧 RAG_INDEX 不再新增。
-
-    退役判据见 backend/agent/README.md「旧索引链路退役计划」。把开关删掉、
-    或把条件写反，本用例都会红。
-    """
     monkeypatch.setenv("RAG_LEGACY_QUEUE_ENABLED", "false")
     subject = normalize_subject(
         {

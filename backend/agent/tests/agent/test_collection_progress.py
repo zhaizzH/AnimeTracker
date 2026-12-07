@@ -1,11 +1,3 @@
-"""``collection_progress`` 三个工具的待确认动作生命周期。
-
-本模块此前零测试。覆盖：预览生成动作、写入门禁拒绝、404/409 清理、
-``COMPLETED`` 清理、``PREVIEW_CHANGED`` 替换、无 ``previewId`` 时不替换、取消清理。
-
-待确认动作经 ``pending_events`` 的 ContextVar collector 观测（与
-``test_wishlist.py`` 同一模式）；``BusinessGateway`` 用替身记录请求。
-"""
 
 from __future__ import annotations
 
@@ -25,9 +17,7 @@ from app.chat.user import UserInfo
 
 _USER = UserInfo(user_id=2, username="tester", role="USER", token="tok")
 
-# 依赖"尚未过期"的用例必须用相对时间，写死日期会随日历推移变成过期分支。
 _FUTURE_EXPIRES_AT = (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0).isoformat()
-
 
 def _preview_response(*, preview_id: str = "p-1") -> dict:
     return {
@@ -39,10 +29,6 @@ def _preview_response(*, preview_id: str = "p-1") -> dict:
     }
 
 class _Business(HttpBusinessGateway):
-    """记录每次请求，按脚本返回响应。
-
-    继承真实网关：``for_user`` 的绑定逻辑由被测代码提供，替身只拦 ``request``。
-    """
 
     def __init__(self, responses: list[dict | None] | None = None) -> None:
         super().__init__("http://test")
@@ -73,10 +59,6 @@ def _tools(business: _Business):
     preview, execute, cancel = build_collection_progress_tools(business)
     return preview, execute, cancel
 
-# --------------------------------------------------------------------------- #
-# preview_weekly_collection_progress（预览每周追番进度）
-# --------------------------------------------------------------------------- #
-
 def test_preview_emits_pending_action_set_when_preview_id_present(collector) -> None:
     business = _Business([_preview_response()])
     preview, _, _ = _tools(business)
@@ -106,8 +88,8 @@ def test_preview_without_user_returns_error_and_does_not_call_business(collector
     "response",
     [
         {"error": True, "message": "boom"},
-        {"items": []},                      # 无 previewId
-        {"previewId": ""},                  # 空 previewId
+        {"items": []},
+        {"previewId": ""},
     ],
 )
 def test_preview_without_usable_preview_id_emits_nothing(collector, response) -> None:
@@ -119,7 +101,6 @@ def test_preview_without_usable_preview_id_emits_nothing(collector, response) ->
     assert collector() is None
 
 def test_preview_none_response_should_not_emit_and_not_crash(collector) -> None:
-    """网关成功但无 data（``request`` 返回 None）时不得抛 AttributeError。"""
     business = _Business([None])
     preview, _, _ = _tools(business)
 
@@ -138,10 +119,6 @@ def test_execute_none_response_should_not_crash(collector) -> None:
 
     assert result is None
     assert collector() is None
-
-# --------------------------------------------------------------------------- #
-# execute_weekly_collection_progress：写入门禁
-# --------------------------------------------------------------------------- #
 
 @pytest.mark.parametrize(
     ("kwargs", "expected"),
@@ -164,25 +141,21 @@ def test_execute_is_refused_by_write_guard_without_calling_business(
 
     assert result["error"] is True
     assert expected in result["message"]
-    assert business.calls == []             # 非确认回合 Business 零调用
-    assert collector() is None              # 未清理既有动作
+    assert business.calls == []
+    assert collector() is None
 
 def test_execute_passes_guard_and_calls_business_when_confirmed(collector) -> None:
     business = _Business([{"state": "COMPLETED"}])
     _, execute, _ = _tools(business)
 
     result = execute.func(
-        preview_id="p-old", user=_USER, pending=_pending_action(), write_confirmed=True, 
+        preview_id="p-old", user=_USER, pending=_pending_action(), write_confirmed=True,
     )
 
     assert result["state"] == "COMPLETED"
     assert business.calls == [
         ("POST", "/api/client/collections/progress-preview/p-old/execute", "tok")
     ]
-
-# --------------------------------------------------------------------------- #
-# execute：state 分支
-# --------------------------------------------------------------------------- #
 
 @pytest.mark.parametrize("code", [404, 409])
 def test_execute_clears_pending_on_stale_preview_errors(collector, code: int) -> None:
@@ -199,7 +172,6 @@ def test_execute_clears_pending_on_stale_preview_errors(collector, code: int) ->
     assert event is not None and event.operation == "CLEAR"
 
 def test_execute_keeps_pending_when_409_message_is_not_about_regeneration(collector) -> None:
-    """409 只在提示「重新生成」时清理；其它 409 保留动作以免误清。"""
     business = _Business([{"error": True, "code": 409, "message": "并发冲突"}])
     _, execute, _ = _tools(business)
 
@@ -209,7 +181,6 @@ def test_execute_keeps_pending_when_409_message_is_not_about_regeneration(collec
 
 @pytest.mark.parametrize("code", [400, 500])
 def test_execute_keeps_pending_on_other_errors(collector, code: int) -> None:
-    """基础设施错误结果不确定 → 保留动作（spec 待确认动作矩阵）。"""
     business = _Business([{"error": True, "code": code, "message": "boom"}])
     _, execute, _ = _tools(business)
 
@@ -257,10 +228,6 @@ def test_execute_emits_nothing_on_unknown_state(collector) -> None:
 
     assert collector() is None
 
-# --------------------------------------------------------------------------- #
-# cancel_weekly_collection_progress（取消每周追番进度）
-# --------------------------------------------------------------------------- #
-
 def test_cancel_clears_pending_and_never_touches_business(collector) -> None:
     business = _Business()
     _, _, cancel = _tools(business)
@@ -272,10 +239,6 @@ def test_cancel_clears_pending_and_never_touches_business(collector) -> None:
     event = collector()
     assert event is not None and event.operation == "CLEAR"
     assert event.action is None
-
-# --------------------------------------------------------------------------- #
-# 工具集组成
-# --------------------------------------------------------------------------- #
 
 def test_build_returns_three_tools_in_stable_order() -> None:
     names = [tool.name for tool in build_collection_progress_tools(_Business())]

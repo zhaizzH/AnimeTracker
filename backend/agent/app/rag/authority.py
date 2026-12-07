@@ -1,4 +1,3 @@
-"""权威回查与 Evidence enrich：数据进入 Agent 上下文前的最终权威边界（从 retrieval.py 拆出，move-only）。"""
 from __future__ import annotations
 
 from typing import Any, Callable, Mapping
@@ -15,21 +14,15 @@ from app.rag.seasons import SEASON_QUARTERS
 EvidenceLookup = Callable[..., dict | list]
 
 def items_of(response: Any) -> list[Any] | None:
-    """薄委托：信封形状的解析统一在 app/adapters/business_envelope.py。
-
-    ``None`` 表示形状无法识别，调用方必须 fail-closed；``[]`` 才是合法的空结果。
-    """
     return envelope_items(response)
 
 def index_version(response: Any) -> str | None:
-    """从词法响应中提取业务侧发布指针（校验规则见 envelope.index_version）。"""
     return envelope_index_version(response)
 
 def enrich_evidence(
     candidates: list[Any],
     evidence_lookup: EvidenceLookup,
 ) -> tuple[list[Any], bool]:
-    """批量回查 Evidence API；失败或部分结果时 fail-closed。"""
     from dataclasses import replace
 
     try:
@@ -52,9 +45,6 @@ def enrich_evidence(
         if subject_id <= 0:
             return [], False
         if subject_id in by_id:
-            # 合法 ID 重复意味着业务侧对同一 Subject 返回了两行
-            # 自相矛盾的数据。字典会静默保留最后一行，而下方的
-            # 键集合校验仍会通过，因此在此拒绝整个批次。
             log_event(
                 "rag.evidence.enriched",
                 success=False,
@@ -85,7 +75,6 @@ def enrich_evidence(
     return enriched, True
 
 def is_safe_evidence(item: Mapping[str, Any], subject_id: int) -> bool:
-    """验证 EvidenceCandidateVO 的安全边界，避免错误数据进入上下文。"""
     try:
         return (
             int(item.get("subjectId")) == subject_id
@@ -97,7 +86,6 @@ def is_safe_evidence(item: Mapping[str, Any], subject_id: int) -> bool:
         return False
 
 def map_evidence(ev: Mapping[str, Any]) -> dict[str, Any]:
-    """将 EvidenceCandidateVO 映射为 Agent 内部证据字典。"""
     summary = str(ev.get("summary") or "")
     return {
         "aliases": [str(a) for a in (ev.get("aliases") or [])],
@@ -137,11 +125,6 @@ def map_evidence(ev: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 def is_safe_authority_detail(item: Mapping[str, Any], query: RetrievalQuery) -> bool:
-    """只校验业务侧批量权威接口提供的字段。
-
-    此阶段不得运行结构化过滤，因为批量接口
-    不包含 ``metaTags`` 等 Evidence 字段。
-    """
     try:
         if (
             int(item.get("type") or 0) != 2
@@ -156,7 +139,6 @@ def is_safe_authority_detail(item: Mapping[str, Any], query: RetrievalQuery) -> 
     return True
 
 def matches_query_filters(item: Mapping[str, Any], query: RetrievalQuery) -> bool:
-    """对实体兜底使用的精确业务行应用查询过滤。"""
     if query.score_min is not None:
         try:
             if float(item.get("score")) < query.score_min:
@@ -183,8 +165,6 @@ def matches_query_filters(item: Mapping[str, Any], query: RetrievalQuery) -> boo
     if query.air_status is not None:
         status = str(item.get("airStatus") or item.get("air_status") or "").upper()
         if status not in {"UPCOMING", "AIRING", "FINISHED"}:
-            # 只允许保守推断来填补缺失或非权威状态；
-            # 显式的 ``UNKNOWN`` 不得被当作权威值。
             status = infer_air_status(item.get("airDate") or item.get("air_date"))
         if status != query.air_status:
             return False

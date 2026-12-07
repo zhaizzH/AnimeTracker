@@ -1,8 +1,3 @@
-"""端到端故障矩阵测试。
-
-覆盖 MySQL/Redis/Embedding/Business/Evidence 各层故障场景，
-证明系统在各种故障下的 fail-closed 或既定降级行为。
-"""
 
 from __future__ import annotations
 
@@ -10,10 +5,8 @@ import pytest
 from dataclasses import dataclass
 from typing import Any
 
-
 from tests.rag._harness import build_retrieval, stub_evidence, build_use_case
 from app.rag.schemas import RetrievalQuery
-
 
 @dataclass(frozen=True)
 class _MockIndex:
@@ -30,7 +23,6 @@ class _MockIndex:
             raise ConnectionError("Redis unavailable")
         return self._semantic_fn(expression, vector, limit=limit)
 
-
 @dataclass(frozen=True)
 class _MockEmbeddings:
     _fail: bool = False
@@ -40,17 +32,14 @@ class _MockEmbeddings:
             raise RuntimeError("Embedding service unavailable")
         return [[0.0] * 1024 for _ in texts]
 
-
 def _mock_authority(ids, token=None, exclude_collected=False):
     return [
         {"id": sid, "name": f"Subject {sid}", "type": 2, "nsfw": False, "active": True}
         for sid in ids
     ]
 
-
 def _mock_business_search(query, token=None):
     return [{"id": 1, "name": "Test", "nameCn": "测试", "type": 2, "nsfw": False, "active": True}]
-
 
 def _mock_evidence(ids, token=None):
     return [
@@ -76,14 +65,11 @@ def _mock_evidence(ids, token=None):
         for sid in ids
     ]
 
-
 class TestRedisFailure:
-    """Redis 完全不可用时，应降级到 Business 搜索。"""
 
     def test_fallback_to_business(self):
-        """Redis 故障 → Business 搜索 → 权威回查 → 返回结果。"""
         service = build_retrieval(
-            index=_MockIndex(),  # 所有搜索都抛异常
+            index=_MockIndex(),
             embeddings=_MockEmbeddings(),
             authority_lookup=_mock_authority,
             business_search=_mock_business_search,
@@ -96,7 +82,6 @@ class TestRedisFailure:
         assert len(result.items) >= 0
 
     def test_fallback_with_evidence(self):
-        """Redis 故障 + Evidence 可用 → Business 降级 + Evidence 回查。"""
         service = build_retrieval(
             index=_MockIndex(),
             embeddings=_MockEmbeddings(),
@@ -111,12 +96,9 @@ class TestRedisFailure:
             if item.evidence is not None:
                 assert "summaryExcerpt" in item.evidence
 
-
 class TestEmbeddingFailure:
-    """Embedding 服务不可用时，应仅使用 BM25 词法搜索。"""
 
     def test_lexical_only(self):
-        """Embedding 失败 → 仅 BM25 → 正常返回。"""
         service = build_retrieval(
             index=_MockIndex(
                 _lexical_fn=lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}],
@@ -132,7 +114,6 @@ class TestEmbeddingFailure:
         assert result.available is True
 
     def test_embedding_failure_with_evidence(self):
-        """Embedding 失败 + Evidence 可用 → BM25 + Evidence 回查。"""
         service = build_retrieval(
             index=_MockIndex(
                 _lexical_fn=lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}],
@@ -148,12 +129,9 @@ class TestEmbeddingFailure:
         for item in result.items:
             assert item.evidence is not None
 
-
 class TestBusinessFailure:
-    """Business API 不可用时，应 fail-closed（返回 available=False）。"""
 
     def test_authority_failure_returns_unavailable(self):
-        """权威回查失败 → available=False。"""
 
         def failing_authority(ids, token=None, exclude_collected=False):
             return {"error": True, "message": "Business unavailable"}
@@ -173,7 +151,6 @@ class TestBusinessFailure:
         assert result.items == []
 
     def test_business_search_also_fails(self):
-        """Redis + Business 都失败 → available=False。"""
 
         def failing_authority(ids, token=None, exclude_collected=False):
             return {"error": True}
@@ -182,7 +159,7 @@ class TestBusinessFailure:
             return {"error": True}
 
         service = build_retrieval(
-            index=_MockIndex(),  # Redis 也失败
+            index=_MockIndex(),
             embeddings=_MockEmbeddings(),
             authority_lookup=failing_authority,
             business_search=failing_search,
@@ -193,12 +170,9 @@ class TestBusinessFailure:
         assert result.available is False
         assert result.items == []
 
-
 class TestEvidenceFailure:
-    """Evidence API 不可用时必须 fail-closed。"""
 
     def test_evidence_exception_is_fail_closed(self):
-        """Evidence 抛异常 → 不返回未经证据回查的候选。"""
         service = build_retrieval(
             index=_MockIndex(
                 _lexical_fn=lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}],
@@ -215,7 +189,6 @@ class TestEvidenceFailure:
         assert result.reason == "evidence_unavailable"
 
     def test_evidence_error_response_is_fail_closed(self):
-        """Evidence 返回错误 → 不返回未经证据回查的候选。"""
         service = build_retrieval(
             index=_MockIndex(
                 _lexical_fn=lambda expr, limit=50: [{"subject_id": 1, "title": "Test"}],
@@ -231,12 +204,9 @@ class TestEvidenceFailure:
         assert result.items == []
         assert result.reason == "evidence_unavailable"
 
-
 class TestUseCaseEvidenceIntegration:
-    """use_case 层应正确传递证据字段到输出。"""
 
     def test_use_case_binds_request_token(self):
-        """检索层收到的调用面必须绑定请求用户的 token（唯一绑定点）。"""
 
         class MockPreferenceProvider:
             def load(self, user_id, token):
@@ -259,7 +229,6 @@ class TestUseCaseEvidenceIntegration:
         assert use_case.business.tokens == ["tkn-7"]
 
     def test_full_evidence_output(self):
-        """完整证据链：Redis → Authority → Evidence → use_case 输出。"""
 
         def mock_index_search(expression, limit=50):
             return [{"subject_id": 1, "title": "Test"}]
@@ -303,11 +272,6 @@ class TestUseCaseEvidenceIntegration:
         assert "retrievalReason" in item
 
     def test_missing_evidence_response_fails_closed(self):
-        """Evidence 无响应时不得把无证据候选放进上下文。
-
-        生产侧始终启用 Evidence（``main.py`` 传 ``api.batch_evidence``），
-        因此「跳过 Evidence」不是可配置路径；无响应即 fail-closed。
-        """
 
         def mock_index_search(expression, limit=50):
             return [{"subject_id": 1, "title": "Test"}]
@@ -335,9 +299,7 @@ class TestUseCaseEvidenceIntegration:
         assert result["items"] == []
         assert result["reason"] == "evidence_unavailable"
 
-
 class TestMalformedAuthorityShape:
-    """形状无法识别不是「没有候选」：必须 fail-closed（error-handling.md）。"""
 
     def test_unrecognized_authority_shape_fails_closed(self):
         service = build_retrieval(
@@ -354,7 +316,7 @@ class TestMalformedAuthorityShape:
 
     def test_unrecognized_business_search_shape_fails_closed(self):
         service = build_retrieval(
-            index=_MockIndex(),  # Redis 不可用 → 走 business fallback
+            index=_MockIndex(),
             embeddings=_MockEmbeddings(),
             authority_lookup=_mock_authority,
             business_search=lambda query: {"message": "ok"},
@@ -365,9 +327,7 @@ class TestMalformedAuthorityShape:
         assert result.available is False
         assert result.reason == "business_unavailable"
 
-
 def test_lookups_require_evidence():
-    """Evidence 是最终权威边界：少传一个参数必须在构造期就报错，而不是静默降级。"""
     from app.rag.retrieval import RagLookups
 
     with pytest.raises(TypeError):

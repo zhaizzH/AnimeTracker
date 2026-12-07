@@ -5,17 +5,14 @@ import json
 
 from app.rag.schemas import SubjectProfile, SubjectProfileSource
 
-
 PROFILE_SCHEMA_VERSION = "subject-profile-v1"
 _EMBEDDING_PROVIDER = "dashscope"
-
 
 def build_subject_profile(
     source: SubjectProfileSource,
     model: str,
     dimensions: int,
 ) -> SubjectProfile:
-    """将不会频繁变化的条目资料编排成可重现的向量文本。"""
     text = "\n".join(
         filter(
             None,

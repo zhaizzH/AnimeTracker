@@ -13,12 +13,8 @@ from app.shared.observability import hash_value
 
 logger = logging.getLogger(__name__)
 
-# ponytail: datetime.now() 只有微秒精度；连续写入可能共用同一时间戳，
-# 破坏"最近优先"的会话排序。这里的保护让 updated_at 在本进程内严格递增
-# （非原计划代码）。
 _now_lock = threading.Lock()
 _last_now: str | None = None
-
 
 def _now_iso() -> str:
     global _last_now
@@ -28,7 +24,6 @@ def _now_iso() -> str:
             now = (datetime.fromisoformat(_last_now) + timedelta(microseconds=1)).isoformat()
         _last_now = now
         return now
-
 
 class RedisChatStore(ChatStore):
     def __init__(self, redis_url: str):
@@ -111,7 +106,6 @@ class RedisChatStore(ChatStore):
         await self._r.delete(self._session_key(session_id))
 
     async def _parse_pending_action(self, session_id: str, raw: str | None) -> PendingAction | None:
-        """解析待确认动作；未知类型/损坏数据按设计规范记录错误并清除，返回 None，不向上抛。"""
         if not raw:
             return None
         try:

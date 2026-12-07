@@ -1,13 +1,3 @@
-"""Redis run 状态投影（design §2.2）。
-
-两个键，都带 TTL 900s：
-
-- ``agent:run:{run_id}`` hash：session_id / user_id / status / event_count
-- ``agent:session_runs:{session_id}`` string：该会话最近的 run_id
-
-投影**可以丢**：丢了最多让重连端拿不到 run 状态，落到「从历史读」的降级路径；
-写失败也只记日志，绝不影响 run 本身。
-"""
 
 from __future__ import annotations
 
@@ -39,7 +29,6 @@ class RedisRunStateStore:
             pipe.expire(key, self._ttl)
             await pipe.execute()
         except Exception:
-            # 投影失败不阻塞主流程（design §8）
             logger.warning("run 状态写入失败 run_id=%s", state.run_id, exc_info=True)
 
     async def get_run_state(self, run_id: str) -> RunState | None:

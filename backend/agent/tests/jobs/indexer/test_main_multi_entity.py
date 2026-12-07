@@ -1,4 +1,3 @@
-"""生产 indexer 入口的多实体消费回归测试。"""
 
 from __future__ import annotations
 
@@ -22,10 +21,8 @@ from jobs.indexer.main import run_search_batch
 from jobs.indexer.repository import IndexSubject
 from jobs.indexer.search_repository import ClaimedJob
 
-
 NOW = datetime(2026, 9, 4, 12, 0, 0)
 MODEL = "text-embedding-v4"
-
 
 def _job(kind: EntityKind, entity_id: int, content_hash: str, number: int) -> ClaimedJob:
     return ClaimedJob(
@@ -42,7 +39,6 @@ def _job(kind: EntityKind, entity_id: int, content_hash: str, number: int) -> Cl
         status="CLAIMED",
         claimed_at=NOW,
     )
-
 
 class _Repo:
     def __init__(self, jobs=(), tombstones=()):
@@ -72,7 +68,6 @@ class _Repo:
         self.enqueued.append((args, kwargs))
         return "PENDING"
 
-
 class _Loader:
     def __init__(self, person=None, character=None, episode=None):
         self.person = person
@@ -88,14 +83,12 @@ class _Loader:
     def load_episode(self, entity_id):
         return self.episode
 
-
 class _LegacyRepository:
     def __init__(self, subject):
         self.subject = subject
 
     def load_subject(self, job):
         return self.subject
-
 
 class _RedisIndex:
     def __init__(self):
@@ -113,13 +106,11 @@ class _RedisIndex:
     def delete(self, index_version, entity_kind, entity_id):
         self.deletes.append((index_version, entity_kind, entity_id))
 
-
 class _FailingRedisIndex(_RedisIndex):
     def write(self, document):
         from redis.exceptions import ConnectionError as RedisConnectionError
 
         raise RedisConnectionError("redis unavailable")
-
 
 class _Embedding:
     def __init__(self, error=None):
@@ -131,7 +122,6 @@ class _Embedding:
         if self.error:
             raise self.error
         return [[0.0] * 1024 for _ in texts]
-
 
 def _subject_and_hash():
     subject = IndexSubject(
@@ -166,7 +156,6 @@ def _subject_and_hash():
         1024,
     )
     return subject, profile.content_hash
-
 
 def test_run_search_batch_consumes_all_entity_kinds():
     subject, subject_hash = _subject_and_hash()
@@ -236,7 +225,6 @@ def test_run_search_batch_consumes_all_entity_kinds():
     assert len(repo.completed) == 4
     assert redis_index.ensure_calls == ["v-test"]
 
-
 def test_run_search_batch_deletes_tombstone_without_embedding():
     repo = _Repo(tombstones=[_job(EntityKind.CHARACTER, 2, "", 9)])
     redis_index = _RedisIndex()
@@ -256,7 +244,6 @@ def test_run_search_batch_deletes_tombstone_without_embedding():
     assert not embedding.texts
     assert redis_index.deletes == [("v-test", EntityKind.CHARACTER, 2)]
     assert repo.completed[0][0] == 9
-
 
 def test_run_search_batch_reschedules_profile_hash_drift():
     person = PersonEntity(1, "某导演", "PERSON", "人物", (), (), ())
@@ -280,7 +267,6 @@ def test_run_search_batch_reschedules_profile_hash_drift():
     assert len(args[3]) == 64
     assert kwargs["profile_version"] == "person-profile-v1"
 
-
 def test_run_search_batch_marks_embedding_unavailable_for_retry():
     person = PersonEntity(1, "某导演", "PERSON", "人物", (), (), ())
     profile_hash = build_person_profile(PersonProfileSource(name=person.name, summary=person.summary), MODEL, 1024).content_hash
@@ -298,7 +284,6 @@ def test_run_search_batch_marks_embedding_unavailable_for_retry():
     assert result.retried == 1
     assert result.failed == 0
     assert repo.failed[0][1]["error_code"] == "EMBEDDING_UNAVAILABLE"
-
 
 def test_run_search_batch_marks_embedding_rate_limit_for_retry():
     person = PersonEntity(1, "某导演", "PERSON", "人物", (), (), ())
@@ -318,7 +303,6 @@ def test_run_search_batch_marks_embedding_rate_limit_for_retry():
     assert result.failed == 0
     assert repo.failed[0][1]["error_code"] == "EMBEDDING_RATE_LIMITED"
 
-
 def test_run_search_batch_keeps_redis_failure_code_and_retry_state():
     person = PersonEntity(1, "某导演", "PERSON", "人物", (), (), ())
     profile_hash = build_person_profile(PersonProfileSource(name=person.name, summary=person.summary), MODEL, 1024).content_hash
@@ -336,7 +320,6 @@ def test_run_search_batch_keeps_redis_failure_code_and_retry_state():
     assert result.retried == 1
     assert result.failed == 0
     assert repo.failed[0][1]["error_code"] == "REDIS_UNAVAILABLE"
-
 
 def test_redis_entity_index_writes_versioned_hash_and_deletes():
     class Redis:

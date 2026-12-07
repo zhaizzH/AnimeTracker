@@ -24,15 +24,9 @@ from app.chat.pending_events import (
 )
 from app.chat.user import UserInfo
 
-
 _USER = UserInfo(user_id=2, username="tester", role="USER", token="token")
 
-
 class FakeBusiness(HttpBusinessGateway):
-    """Business 网关替身：search / batch / collections 状态检查。
-
-    ``for_user`` 走真实网关，替身只拦领域方法。
-    """
 
     def __init__(self, *, search_rows=None, search_error=None, subjects=None,
                  batch_error=None, collected=None):
@@ -75,7 +69,6 @@ class FakeBusiness(HttpBusinessGateway):
             return None
         return None
 
-
 class FakeRetrieval:
     def __init__(self, result=None):
         self.result = result if result is not None else {"available": True, "items": []}
@@ -85,11 +78,9 @@ class FakeRetrieval:
         self.calls.append((query.semantic_query, mode))
         return self.result
 
-
 def _tools(business, retrieval):
     resolve, select = build_subject_resolution_tools(business, retrieval)
     return resolve, select
-
 
 def _run(fn, **kwargs):
     token = set_pending_action_collector()
@@ -100,25 +91,16 @@ def _run(fn, **kwargs):
         reset_pending_action_collector(token)
     return result, event
 
-
 def _valid(name_cn):
     return {"name": name_cn, "nameCn": name_cn, "type": 2, "nsfw": False, "active": True}
-
-
-# --------------------------------------------------------------------------- #
-# 纯函数
-# --------------------------------------------------------------------------- #
 
 def test_normalize_title_is_safe_character_folding_only() -> None:
     assert normalize_title("  Attack　on  TITAN! ") == "attack on titan"
     assert normalize_title("Ｔｅｓｔ") == "test"
     assert normalize_title(None) == ""
 
-
 def test_normalize_title_does_not_apply_season_semantics() -> None:
-    # 「第二季」与「第2季」没有真实别名关系时不得被视作相同
     assert normalize_title("第二季") != normalize_title("第2季")
-
 
 def test_unique_exact_match_uses_titles_and_real_aliases() -> None:
     items = [
@@ -129,17 +111,14 @@ def test_unique_exact_match_uses_titles_and_real_aliases() -> None:
     assert ids == [1]
     assert unique is True
 
-
 def test_unique_exact_match_flags_multiple_distinct_hits() -> None:
     items = [{"id": 1, "nameCn": "同名"}, {"id": 2, "nameCn": "同名"}]
     ids, unique = unique_exact_match_ids("同名", items, "id")
     assert ids == [1, 2]
     assert unique is False
 
-
 def test_dedup_ids_rejects_bool_and_non_positive() -> None:
     assert dedup_ids([True, 1, 1, 0, -3, "2", 2, None]) == [1, 2]
-
 
 def test_filter_authoritative_reports_infra_error() -> None:
     business = FakeBusiness(batch_error={"error": True, "message": "boom"})
@@ -147,7 +126,6 @@ def test_filter_authoritative_reports_infra_error() -> None:
     assert valid is None
     assert error["error"] is True
     assert business.batch_calls == [([1], False)]
-
 
 def test_select_candidate_by_index_and_name() -> None:
     candidates = [
@@ -161,7 +139,6 @@ def test_select_candidate_by_index_and_name() -> None:
     picked, code = select_candidate(99, candidates)
     assert picked is None and code == "invalid_choice"
 
-
 def test_select_candidate_rejects_ambiguous_name() -> None:
     candidates = [
         SubjectResolutionCandidate(subject_id=1, subject_name="同名", match_source="BUSINESS", match_type="CANDIDATE"),
@@ -169,11 +146,6 @@ def test_select_candidate_rejects_ambiguous_name() -> None:
     ]
     picked, code = select_candidate("同名", candidates)
     assert picked is None and code == "ambiguous_name"
-
-
-# --------------------------------------------------------------------------- #
-# 解析入口
-# --------------------------------------------------------------------------- #
 
 def test_business_unique_exact_previews_without_rag() -> None:
     business = FakeBusiness(
@@ -187,11 +159,10 @@ def test_business_unique_exact_previews_without_rag() -> None:
 
     assert result["resolved"] is True
     assert result["preview"]["pendingItems"] == [{"subjectId": 84, "subjectName": "孤独摇滚！"}]
-    assert retrieval.calls == []          # Business 命中不回退 RAG
+    assert retrieval.calls == []
     assert business.batch_calls == [([84], False)]
     assert event.action.type == "ADD_TO_WISHLIST"
     assert [item.subject_id for item in event.action.items] == [84]
-
 
 def test_business_error_does_not_trigger_rag_or_preview() -> None:
     business = FakeBusiness(search_error={"error": True, "code": 500, "message": "服务器错误"})
@@ -201,10 +172,9 @@ def test_business_error_does_not_trigger_rag_or_preview() -> None:
     result, event = _run(resolve.func, title="任意", user=_USER)
 
     assert result.get("error") is True
-    assert retrieval.calls == []          # Business 异常绝不触发 RAG
+    assert retrieval.calls == []
     assert business.batch_calls == []
     assert event.operation == "CLEAR"
-
 
 def test_business_empty_falls_back_to_rag_exact_match() -> None:
     business = FakeBusiness(
@@ -224,7 +194,6 @@ def test_business_empty_falls_back_to_rag_exact_match() -> None:
     assert business.batch_calls == [([7], False)]
     assert event.action.type == "ADD_TO_WISHLIST"
 
-
 def test_rag_unavailable_is_not_masked_as_no_result() -> None:
     business = FakeBusiness(search_rows=[])
     retrieval = FakeRetrieval(result={"available": False, "reason": "rag_unavailable", "items": []})
@@ -236,7 +205,6 @@ def test_rag_unavailable_is_not_masked_as_no_result() -> None:
     assert "不可用" in result["message"]
     assert business.batch_calls == []
     assert event.operation == "CLEAR"
-
 
 def test_business_nonempty_without_exact_match_enters_resolution_without_rag() -> None:
     business = FakeBusiness(
@@ -254,11 +222,10 @@ def test_business_nonempty_without_exact_match_enters_resolution_without_rag() -
     assert result["resolved"] is False
     assert result["needsSelection"] is True
     assert len(result["candidates"]) == 2
-    assert retrieval.calls == []          # 成功非空但没有唯一精确命中：不回退 RAG
+    assert retrieval.calls == []
     assert event.action.type == "SUBJECT_RESOLUTION"
     assert event.action.query == "物语"
     assert {c.subject_id for c in event.action.candidates} == {1, 2}
-
 
 def test_season_variant_is_not_auto_selected() -> None:
     business = FakeBusiness(
@@ -270,10 +237,9 @@ def test_season_variant_is_not_auto_selected() -> None:
 
     result, event = _run(resolve.func, title="某动画 第2季", user=_USER)
 
-    assert result.get("resolved") is not True     # 没有真实别名关系不得自动预览
+    assert result.get("resolved") is not True
     assert result["needsSelection"] is True
     assert event.action.type == "SUBJECT_RESOLUTION"
-
 
 def test_explicit_subject_id_skips_search_but_validates() -> None:
     business = FakeBusiness(subjects={84: _valid("孤独摇滚！")})
@@ -283,10 +249,9 @@ def test_explicit_subject_id_skips_search_but_validates() -> None:
     result, event = _run(resolve.func, subject_id=84, user=_USER)
 
     assert result["resolved"] is True
-    assert business.search_calls == []    # 跳过名称搜索
+    assert business.search_calls == []
     assert business.batch_calls == [([84], False)]
     assert event.action.type == "ADD_TO_WISHLIST"
-
 
 def test_batch_filter_removes_unsafe_candidates() -> None:
     business = FakeBusiness(
@@ -306,11 +271,9 @@ def test_batch_filter_removes_unsafe_candidates() -> None:
 
     result, event = _run(resolve.func, title="随便", user=_USER)
 
-    # 歧义集合过滤后只剩 1 个，但不是唯一精确命中，仍需用户选择而非自动预览
     assert result["needsSelection"] is True
     assert [c["subjectId"] for c in result["candidates"]] == [1]
     assert [c.subject_id for c in event.action.candidates] == [1]
-
 
 def test_batch_filter_to_zero_returns_no_match() -> None:
     business = FakeBusiness(
@@ -325,11 +288,6 @@ def test_batch_filter_to_zero_returns_no_match() -> None:
     assert result["message"] == "没有找到匹配项"
     assert event.operation == "CLEAR"
 
-
-# --------------------------------------------------------------------------- #
-# 候选选择
-# --------------------------------------------------------------------------- #
-
 def _resolution_action(candidates, *, user_id=2, expires_in=600):
     return SubjectResolutionPendingAction(
         type="SUBJECT_RESOLUTION",
@@ -339,13 +297,11 @@ def _resolution_action(candidates, *, user_id=2, expires_in=600):
         candidates=candidates,
     )
 
-
 def _two_candidates():
     return [
         SubjectResolutionCandidate(subject_id=1, subject_name="物语系列", match_source="BUSINESS", match_type="CANDIDATE"),
         SubjectResolutionCandidate(subject_id=2, subject_name="物语系列 第二季", match_source="BUSINESS", match_type="CANDIDATE"),
     ]
-
 
 def test_select_by_index_revalidates_and_previews() -> None:
     business = FakeBusiness(subjects={1: _valid("物语系列"), 2: _valid("物语系列 第二季")})
@@ -356,10 +312,9 @@ def test_select_by_index_revalidates_and_previews() -> None:
 
     assert result["resolved"] is True
     assert result["selected"]["subjectId"] == 1
-    assert business.batch_calls == [([1], False)]   # 选择后重新做 /batch 校验
+    assert business.batch_calls == [([1], False)]
     assert event.action.type == "ADD_TO_WISHLIST"
     assert [item.subject_id for item in event.action.items] == [1]
-
 
 def test_select_by_unique_name() -> None:
     business = FakeBusiness(subjects={1: _valid("物语系列"), 2: _valid("物语系列 第二季")})
@@ -369,7 +324,6 @@ def test_select_by_unique_name() -> None:
     result, _ = _run(select.func, choice="物语系列 第二季", pending=pending, user=_USER)
 
     assert result["selected"]["subjectId"] == 2
-
 
 def test_select_rejects_user_mismatch_and_clears() -> None:
     business = FakeBusiness(subjects={1: _valid("物语系列"), 2: _valid("物语系列 第二季")})
@@ -382,7 +336,6 @@ def test_select_rejects_user_mismatch_and_clears() -> None:
     assert event.operation == "CLEAR"
     assert business.batch_calls == []
 
-
 def test_select_rejects_expired_and_clears() -> None:
     business = FakeBusiness(subjects={1: _valid("物语系列"), 2: _valid("物语系列 第二季")})
     _, select = _tools(business, FakeRetrieval())
@@ -393,12 +346,10 @@ def test_select_rejects_expired_and_clears() -> None:
     assert result.get("error") is True
     assert event.operation == "CLEAR"
 
-
 def test_select_without_pending_state_errors() -> None:
     _, select = _tools(FakeBusiness(), FakeRetrieval())
     result, _ = _run(select.func, choice=1, pending=None, user=_USER)
     assert result.get("error") is True
-
 
 def test_select_keeps_state_on_invalid_choice() -> None:
     business = FakeBusiness(subjects={1: _valid("物语系列"), 2: _valid("物语系列 第二季")})
@@ -409,8 +360,7 @@ def test_select_keeps_state_on_invalid_choice() -> None:
 
     assert result.get("error") is True
     assert result["reason"] == "invalid_choice"
-    assert event is None            # 不清理，允许重新选择
-
+    assert event is None
 
 def test_select_clears_when_already_collected() -> None:
     business = FakeBusiness(subjects={1: _valid("物语系列"), 2: _valid("物语系列 第二季")}, collected={1})
@@ -422,7 +372,6 @@ def test_select_clears_when_already_collected() -> None:
     assert result["preview"]["pendingItems"] == []
     assert result["preview"]["skippedItems"][0]["subjectId"] == 1
     assert event.operation == "CLEAR"
-
 
 def test_select_clears_when_candidate_no_longer_valid() -> None:
     business = FakeBusiness(
@@ -437,23 +386,15 @@ def test_select_clears_when_candidate_no_longer_valid() -> None:
     assert result.get("error") is True
     assert event.operation == "CLEAR"
 
-
-# --------------------------------------------------------------------------- #
-# 路由 / 序列化
-# --------------------------------------------------------------------------- #
-
 def test_gateway_routes_resolution_state_for_bare_ordinal() -> None:
     pending = _resolution_action(_two_candidates())
     state = {"pending_action": pending, "current_question": "1"}
     assert _resolve_forced_pending_route(state) == {"routing": {"route_target": "recommend_agent"}}
 
-
 def test_gateway_confirmation_under_resolution_is_not_a_write_confirmation() -> None:
-    # 确认词仍路由到 recommend_agent，但写入只对 ADD_TO_WISHLIST 生效；此处只断言路由目标
     pending = _resolution_action(_two_candidates())
     state = {"pending_action": pending, "current_question": "确认"}
     assert _resolve_forced_pending_route(state) == {"routing": {"route_target": "recommend_agent"}}
-
 
 def test_gateway_wishlist_without_confirmation_is_not_forced() -> None:
     pending = WishlistPendingAction(
@@ -463,7 +404,6 @@ def test_gateway_wishlist_without_confirmation_is_not_forced() -> None:
     )
     assert _resolve_forced_pending_route({"pending_action": pending, "current_question": "1"}) is None
 
-
 def test_resolution_action_roundtrips_through_discriminated_union() -> None:
     action = _resolution_action(_two_candidates())
     parsed = parse_pending_action_json(action.model_dump_json(by_alias=True))
@@ -472,9 +412,7 @@ def test_resolution_action_roundtrips_through_discriminated_union() -> None:
     assert [c.subject_id for c in parsed.candidates] == [1, 2]
     assert parsed.candidates[0].match_source == "BUSINESS"
 
-
 def test_filter_authoritative_understands_envelopes() -> None:
-    """真网关产出的信封也必须被识别为基础设施错误，不能降级成「无候选」。"""
 
     class _EnvelopeGateway(HttpBusinessGateway):
         def __init__(self) -> None:
@@ -490,9 +428,7 @@ def test_filter_authoritative_understands_envelopes() -> None:
     assert valid is None
     assert error == {"error": True, "code": 503, "message": "维护中"}
 
-
 def test_filter_authoritative_fails_closed_on_unrecognized_shape() -> None:
-    """``{"message": "ok"}`` 这类畸形响应不能当成「没有候选」放行。"""
 
     class _MalformedGateway(HttpBusinessGateway):
         def __init__(self) -> None:

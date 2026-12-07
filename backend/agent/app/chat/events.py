@@ -2,7 +2,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-
 class AgentEventType(str, Enum):
     ANSWER = "answer"
     THINKING = "thinking"
@@ -10,7 +9,6 @@ class AgentEventType(str, Enum):
     STATUS = "status"
     UI_ACTION = "ui_action"
     END = "end"
-
 
 @dataclass(frozen=True)
 class AgentEvent:

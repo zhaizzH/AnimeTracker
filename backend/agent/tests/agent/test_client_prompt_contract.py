@@ -1,6 +1,5 @@
 from pathlib import Path
 
-
 PROMPT_DIR = Path(__file__).resolve().parents[2] / "resources" / "prompt" / "client"
 DOMAIN_PROMPTS = {
     "search_agent_prompt.md": "rag_search_subjects",
@@ -8,14 +7,12 @@ DOMAIN_PROMPTS = {
     "recommend_agent_prompt.md": "rag_recommend_subjects",
 }
 
-
 def test_domain_prompts_require_simplified_chinese_reasoning() -> None:
     for filename in DOMAIN_PROMPTS:
         content = (PROMPT_DIR / filename).read_text(encoding="utf-8")
 
         assert "语言约束（最高优先级）" in content
         assert "第一个 reasoning token 开始使用简体中文" in content
-
 
 def test_domain_prompts_report_registered_rag_capability() -> None:
     for filename, tool_name in DOMAIN_PROMPTS.items():
@@ -25,7 +22,6 @@ def test_domain_prompts_report_registered_rag_capability() -> None:
         assert tool_name in content
         assert "不得回答“没有 RAG”" in content
         assert "不要猜测或声称当前功能开关状态" in content
-
 
 def test_domain_prompts_document_request_navigation() -> None:
     for filename in DOMAIN_PROMPTS:
@@ -42,7 +38,6 @@ def test_recommend_prompt_preserves_structured_constraints() -> None:
     assert "不得在重试或改写语义查询时丢失这些条件" in content
 
 def test_recommend_prompt_requires_navigation_after_write_completes() -> None:
-    """复合指令（design D4）：先写后导航，预览/取消/过期/error 时不得导航。"""
     content = (PROMPT_DIR / "recommend_agent_prompt.md").read_text(encoding="utf-8")
 
     assert "复合指令：写入后跳转" in content
@@ -54,7 +49,6 @@ def test_recommend_prompt_requires_navigation_after_write_completes() -> None:
     assert "一次回合最多调用一次 `request_navigation`" in content
 
 def test_search_and_discover_prompts_do_not_carry_write_gate_rules() -> None:
-    """search / discover 没有写工具，不需要复合指令规则。"""
     for filename in ("search_agent_prompt.md", "discover_agent_prompt.md"):
         content = (PROMPT_DIR / filename).read_text(encoding="utf-8")
 

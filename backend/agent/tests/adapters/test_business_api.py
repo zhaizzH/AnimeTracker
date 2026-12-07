@@ -1,9 +1,3 @@
-"""`BusinessApi` / `for_user` 的绑定契约。
-
-目标：把「每次调用都传 token」换成「构造时绑定凭据」。expand 与 contract 两片都已完成：
-`BusinessGateway` 只剩 `for_user`，带 token 的方法是 `HttpBusinessGateway` 的实现细节，
-由 `BoundBusinessGateway` 独占调用。协议与实现的返回类型由本文件末尾的对拍测试守住。
-"""
 
 from __future__ import annotations
 
@@ -16,9 +10,7 @@ import pytest
 from app.agent.ports import BusinessApi, BusinessEnvelope, BusinessGateway, BusinessOutcome
 from app.adapters.business_http import BoundBusinessGateway, HttpBusinessGateway
 
-
 class _RecordingGateway:
-    """记录每次调用的 (method, path, token, 其余参数)。"""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, str | None, dict[str, Any]]] = []
@@ -51,11 +43,9 @@ class _RecordingGateway:
     def for_user(self, token):
         raise AssertionError("本用例用的是已被绑定的内层；不应再次绑定")
 
-
 def _bound(token: str | None = "tok-123"):
     inner = _RecordingGateway()
     return inner, None, BoundBusinessGateway(inner, token)
-
 
 class TestBoundGatewayInjectsToken:
     def test_request_binds_token(self):
@@ -94,7 +84,6 @@ class TestBoundGatewayInjectsToken:
 
         assert inner.calls[-1][2] is None
 
-
 class TestProtocolShape:
     def test_bound_gateway_satisfies_business_api(self):
         _, _, api = _bound()
@@ -112,13 +101,7 @@ class TestProtocolShape:
     def test_gateway_protocol_declares_for_user(self):
         assert hasattr(BusinessGateway, "for_user")
 
-
 class TestOutcomeContract:
-    """`BusinessOutcome` 是消费方「重试 / 降级 / 告知用户」的唯一判据。
-
-    钉两类东西：枚举值与线上日志的绑定（改值等于改监控），以及三种派生属性的
-    真值表（多写一个 True 会让写操作在超时后被重试，重复写）。
-    """
 
     def test_members_are_stable_wire_values(self):
         assert {member.name: member.value for member in BusinessOutcome} == {
@@ -129,7 +112,6 @@ class TestOutcomeContract:
         }
 
     def test_members_serialize_as_plain_strings(self):
-        # str 子类：写进 jsonl 事件与日志时不需要额外转换
         assert isinstance(BusinessOutcome.UNAVAILABLE, str)
         assert BusinessOutcome.REJECTED == "rejected"
 
@@ -150,8 +132,6 @@ class TestOutcomeContract:
         assert envelope.indeterminate is indeterminate
 
     def test_unknown_is_not_retryable(self):
-        """超时的写操作可能已经生效；重试会重复写。Business 侧虽有 CAS 兑保证，
-        但消费方不能依赖它——判据必须在这里。"""
         assert BusinessEnvelope(outcome=BusinessOutcome.UNKNOWN).retryable is False
 
     def test_envelope_is_immutable(self):
@@ -165,11 +145,6 @@ class TestOutcomeContract:
 
         assert (envelope.data, envelope.code, envelope.message) == (None, None, "")
 
-
-# --------------------------------------------------------------------------- #
-# 协议一致性：声明与实现必须逐方法对拍
-# --------------------------------------------------------------------------- #
-
 _PROTOCOL_METHODS = (
     "request",
     "batch_subjects",
@@ -180,14 +155,9 @@ _PROTOCOL_METHODS = (
     "resolve_evidence",
 )
 
-
 @pytest.mark.parametrize("impl", [HttpBusinessGateway, BoundBusinessGateway])
 @pytest.mark.parametrize("name", _PROTOCOL_METHODS)
 def test_implementation_returns_envelope(impl, name):
-    """``@runtime_checkable`` 只查方法名：返回类型写错时 isinstance 照样通过。
-
-    这条对拍测试才是「协议不说谎」的守卫。缺注解也算失败（``get_type_hints`` 返回空）。
-    """
     hints = get_type_hints(getattr(impl, name))
 
     assert hints.get("return") is BusinessEnvelope, (
@@ -195,11 +165,9 @@ def test_implementation_returns_envelope(impl, name):
         "与 BusinessApi 声明的 BusinessEnvelope 不一致"
     )
 
-
 @pytest.mark.parametrize("impl", [HttpBusinessGateway, BoundBusinessGateway])
 @pytest.mark.parametrize("name", _PROTOCOL_METHODS)
 def test_implementation_covers_protocol_parameters(impl, name):
-    """协议声明的参数，实现必须都能接住（多出的默认参数允许）。"""
     protocol_params = set(inspect.signature(getattr(BusinessApi, name)).parameters) - {"self"}
     impl_params = set(inspect.signature(getattr(impl, name)).parameters) - {"self"}
 

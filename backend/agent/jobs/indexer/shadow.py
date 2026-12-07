@@ -1,9 +1,3 @@
-"""影子 Vector Set 生命周期与 MySQL 发布指针切换。
-
-Redis Vector Set 仅作为数据面存储。激活与回滚委托给
-由业务侧/MySQL 支撑的注入式发布存储；本模块
-绝不使用 Redis 别名，也不让 Redis 决定活动版本。
-"""
 
 from __future__ import annotations
 
@@ -19,15 +13,12 @@ from app.adapters.redis.vector_set import VECTOR_SET_PREFIX
 from app.entities.enums import EntityKind
 from app.shared.observability import log_event
 
-
 SHADOW_PREFIX = VECTOR_SET_PREFIX
 ALIAS_PATTERN = "search_index_release"
-
 
 class ReleasePointer(Protocol):
     def active_version(self) -> str | None: ...
     def activate(self, index_version: str) -> None: ...
-
 
 @dataclass(frozen=True)
 class ShadowIndexInfo:
@@ -37,7 +28,6 @@ class ShadowIndexInfo:
     alias_target: str | None = None
     is_active: bool = False
     created_at: str = ""
-
 
 @dataclass(frozen=True)
 class SwitchPlan:
@@ -49,7 +39,6 @@ class SwitchPlan:
     gate_passed: bool = False
     gate_reasons: tuple[str, ...] = ()
 
-
 @dataclass(frozen=True)
 class SwitchResult:
     success: bool
@@ -58,9 +47,7 @@ class SwitchResult:
     timestamp: str
     error: str | None = None
 
-
 class ShadowIndexManager:
-    """查看 Vector Set 影子版本并切换 MySQL 发布指针。"""
 
     def __init__(self, redis_client: Any, *, alias: str = ALIAS_PATTERN, release_store: ReleasePointer | None = None):
         self._redis = redis_client
@@ -145,13 +132,10 @@ class ShadowIndexManager:
     def _failure(old_target: str | None, new_target: str, error: str) -> SwitchResult:
         return SwitchResult(False, old_target, new_target, _now(), error)
 
-
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
-
 def _parse_ft_info(raw: Any) -> dict[str, Any]:
-    """面向旧报告工具的兼容解析器；不使用任何 FT 命令。"""
     if isinstance(raw, dict):
         return raw
     result: dict[str, Any] = {}
@@ -161,7 +145,6 @@ def _parse_ft_info(raw: Any) -> dict[str, Any]:
         value = items[i + 1].decode() if isinstance(items[i + 1], bytes) else items[i + 1]
         result[key] = value
     return result
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="影子 Vector Set 管理器")

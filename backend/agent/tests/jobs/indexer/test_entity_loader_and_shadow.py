@@ -1,10 +1,8 @@
-"""MultiEntityLoader 和影子索引管理单元测试。"""
 
 from __future__ import annotations
 
 from typing import Any
 from unittest.mock import MagicMock
-
 
 from jobs.indexer.entity_loader import (
     MultiEntityLoader,
@@ -17,15 +15,11 @@ from jobs.indexer.shadow import (
 )
 from tests.jobs._sql_stub import StubResult, StubSession
 
-
 def _FakeMappingResult(rows: list) -> StubResult:
     return StubResult(rows=list(rows))
 
-
 def _FakeSession(*, responses: dict[str, Any] | None = None) -> StubSession:
-    """按 SQL 片段路由；未配置的语句返回空结果集。"""
     return StubSession(responses=responses or {}, default=StubResult(rows=[]))
-
 
 class TestParseCareer:
     def test_parses_json_array(self):
@@ -39,7 +33,6 @@ class TestParseCareer:
 
     def test_returns_empty_for_non_list(self):
         assert _parse_career('{"key": "value"}') == ()
-
 
 class TestMultiEntityLoaderPerson:
     def test_loads_person_with_aliases_and_works(self):
@@ -65,7 +58,6 @@ class TestMultiEntityLoaderPerson:
         })
         loader = MultiEntityLoader(session)
         assert loader.load_person(999) is None
-
 
 class TestMultiEntityLoaderCharacter:
     def test_loads_character_with_voice_actors(self):
@@ -94,7 +86,6 @@ class TestMultiEntityLoaderCharacter:
         loader = MultiEntityLoader(session)
         assert loader.load_character(999) is None
 
-
 class TestMultiEntityLoaderEpisode:
     def test_loads_episode_with_subject_title(self):
         session = _FakeSession(responses={
@@ -121,7 +112,6 @@ class TestMultiEntityLoaderEpisode:
         loader = MultiEntityLoader(session)
         assert loader.load_episode(999) is None
 
-
 class TestParseFtInfo:
     def test_parses_flat_list(self):
         raw = [b"index_name", b"idx:rag:subject:v1", b"num_docs", b"1500"]
@@ -132,7 +122,6 @@ class TestParseFtInfo:
     def test_handles_dict_input(self):
         raw = {"index_name": "test", "num_docs": "100"}
         assert _parse_ft_info(raw) == raw
-
 
 class TestShadowIndexManager:
     def test_list_indexes_filters_flat_redis_response(self):

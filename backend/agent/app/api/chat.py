@@ -19,25 +19,19 @@ from app.api.schemas.session import (
 )
 from app.chat.service import ChatService
 
-
 def get_store(request: Request) -> ChatStore:
     return request.app.state.store
-
 
 def get_service(request: Request) -> ChatService:
     return request.app.state.chat_service
 
-
 def get_runs(request: Request) -> ChatRunManager:
     return request.app.state.chat_runs
 
-
 async def _assert_session_owner(store: ChatStore, session_id: str, user_id: int) -> None:
-    """会话归属校验（Q13）：不属于当前用户一律 404，不暴露存在性。"""
     sessions = await store.get_user_sessions(user_id)
     if not any(s.session_id == session_id for s in sessions):
         raise HTTPException(status_code=404, detail="会话不存在或无权限")
-
 
 def create_chat_router(*, prefix: str, auth_dep, include_health: bool = False) -> APIRouter:
     router = APIRouter(prefix=prefix)
@@ -51,7 +45,6 @@ def create_chat_router(*, prefix: str, auth_dep, include_health: bool = False) -
             runs: ChatRunManager = Depends(get_runs),
     ):
         await _assert_session_owner(store, req.session_id, user.user_id)
-        # D2：同会话已有 RUNNING run 时不让静默并存，交由前端让用户显式选择。
         active = runs.active_for_session(req.session_id)
         if active is not None:
             raise HTTPException(
@@ -78,7 +71,6 @@ def create_chat_router(*, prefix: str, auth_dep, include_health: bool = False) -
             user: UserInfo = Depends(auth_dep),
             runs: ChatRunManager = Depends(get_runs),
     ):
-        """重连订阅同一 run，从第 ``after`` 个事件起回放（Q10/Q14）。"""
         run = runs.get(run_id)
         if run is None or run.user_id != user.user_id:
             raise HTTPException(status_code=404, detail="run 不存在或无权限")
@@ -90,7 +82,6 @@ def create_chat_router(*, prefix: str, auth_dep, include_health: bool = False) -
             user: UserInfo = Depends(auth_dep),
             runs: ChatRunManager = Depends(get_runs),
     ):
-        """逻辑停止（D3）：标记 cancelled 并立即返回，底层 task 自然跑完。"""
         run = runs.get(run_id)
         if run is None or run.user_id != user.user_id:
             raise HTTPException(status_code=404, detail="run 不存在或无权限")
@@ -104,7 +95,6 @@ def create_chat_router(*, prefix: str, auth_dep, include_health: bool = False) -
             store: ChatStore = Depends(get_store),
             runs: ChatRunManager = Depends(get_runs),
     ):
-        """刷新后恢复通道（Q10）：返回当前/最近一条 run 的 id 与状态。"""
         await _assert_session_owner(store, session_id, user.user_id)
         state = await runs.resolve_session_run(session_id)
         if state is None:
@@ -163,10 +153,6 @@ def create_chat_router(*, prefix: str, auth_dep, include_health: bool = False) -
     if include_health:
         @router.get("/health")
         async def health(request: Request):
-            # 刻意保持匿名：浏览器流量只会经 Spring 代理到达此路径，
-            # 而该代理要求 JWT（ClientAgentController + SecurityConfig）。
-            # 直连 :8090 的调用方属于内部编排探测。
-            # 参见 spec agent-guidelines.md。
             state = request.app.state
             return await build_health_report(
                 settings_obj=getattr(state, "settings", settings),

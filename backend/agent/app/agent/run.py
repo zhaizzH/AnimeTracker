@@ -13,7 +13,6 @@ from app.shared.observability import llm_model_name
 from app.chat.pending_action import PendingAction
 from app.agent.client.actions.collection_type import collection_type_label
 
-
 def _build_pending_context(pending: PendingAction) -> str:
     if pending.type == "SUBJECT_RESOLUTION":
         candidates = "\n".join(
@@ -70,7 +69,6 @@ def _build_pending_context(pending: PendingAction) -> str:
         "若执行返回 PREVIEW_CHANGED,必须先向用户展示新预览并再次询问确认,不得直接执行。"
     )
 
-
 def run_domain_agent(
         state,
         *,
@@ -111,6 +109,5 @@ def run_domain_agent(
     return {
         "result": text,
         "messages": [AIMessage(content=text)],
-        # 工具在内层图写的意图必须显式回传，否则外层 navigation_emitter 永不执行（design D1）
         "navigation_intent": stream.get("navigation_intent"),
     }

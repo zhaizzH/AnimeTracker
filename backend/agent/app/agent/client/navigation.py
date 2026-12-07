@@ -1,9 +1,3 @@
-"""`request_navigation`：纯 state 写入的导航意图，零 IO、不发事件、不调 LLM。
-
-参数经 Pydantic 卡边界（design D3），非法值返回错误 dict 且**不写 state**。
-返回值必须是带 ``ToolMessage`` 的 ``Command``（design D2）：普通返回值只会变成
-ToolMessage 内容、不进 state，图的条件边读不到；只写 intent 则会抛 ``ValueError``。
-"""
 import json
 from typing import Annotated, Any, Literal
 
@@ -18,7 +12,6 @@ from app.agent.client.actions.turn_state import TurnState, get_turn_state
 _YEAR_MIN = 1900
 _YEAR_MAX = 2100
 
-# 写入类 pending：这些类型未结束时一律拒绝导航（design D2）
 WRITE_PENDING_TYPES = {
     "ADD_TO_WISHLIST",
     "SET_COLLECTION_TYPE",
@@ -55,7 +48,6 @@ class _CollectionsParams(BaseModel):
     tab: Literal["all", "1", "2", "3", "4", "5"] | None = None
     page: int | None = Field(default=None, ge=1)
 
-# action 白名单 → 参数模型；None 表示无参数
 _PARAM_MODELS: dict[str, type[BaseModel] | None] = {
     "open_anime_index": _AnimeIndexParams,
     "open_schedule": _ScheduleParams,
@@ -70,28 +62,16 @@ def _pending_type(pending: Any) -> str | None:
     return getattr(pending, "type", None)
 
 def _navigation_gate(*, pending: Any, turn: TurnState | None) -> dict | None:
-    """写入类 pending 存在且本回合尚未结束时拒绝导航；放行返回 None。
-
-    ``pending`` 是**回合开始时的 Redis 快照**，写成功后不会更新（design D1），
-    所以必须与 ``turn.pending_resolved``（本回合实时事实）联合判断。
-    ``turn`` 为 None（无回合上下文）时对写入类 pending 保守拒绝。
-    """
     ptype = _pending_type(pending)
     if ptype is None:
-        return None  # 无待确认动作：纯导航
+        return None
     if turn is not None and turn.pending_resolved:
-        return None  # 本回合 pending 已结束（成功 / 取消 / 确定性失败）
+        return None
     if ptype in WRITE_PENDING_TYPES or ptype == _SUBJECT_RESOLUTION:
         return {"error": True, "message": "写入尚未完成，请先确认或取消待确认动作"}
     return None
 
 def build_request_navigation_tool(*, gated: bool = False):
-    """构建导航工具。
-
-    ``gated=True``（recommend_agent）额外跑写入门控：写入未完成不得导航。
-    门控在**工具调用时**读 ``get_turn_state()``，不能工厂构造期定值——工厂在
-    lifespan 组装期跑一次，那时没有回合上下文。
-    """
 
     @tool
     def request_navigation(

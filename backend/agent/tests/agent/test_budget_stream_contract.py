@@ -1,8 +1,3 @@
-"""AC4 / AC9 的端到端形状：真实 build_graph + 真实 ChatService/ChatRunManager + 真实序列化。
-
-只替换 scripted model 和内存 store。不用脚本事件直接喂 manager 代替预算路径——
-那只会验证测试自己写的假生产者。
-"""
 
 from __future__ import annotations
 
@@ -24,7 +19,6 @@ from app.config import Settings
 
 TOOL = "get_current_time"
 
-
 class _ParallelThenAnswerModel(BaseChatModel):
     @property
     def _llm_type(self) -> str:
@@ -44,7 +38,6 @@ class _ParallelThenAnswerModel(BaseChatModel):
                 ],
             )
         return ChatResult(generations=[ChatGeneration(message=reply)])
-
 
 class _LoopingModel(BaseChatModel):
     model_calls: int = 0
@@ -69,7 +62,6 @@ class _LoopingModel(BaseChatModel):
             ]
         )
 
-
 class _Factory:
     provider = "fake"
 
@@ -80,14 +72,11 @@ class _Factory:
         assert slot is AgentChatModelSlot.ADMIN_NODE
         return self._model
 
-
 class _PromptRepository:
     def get(self, key, path):  # noqa: ANN001, ANN201 - 测试替身
         return "你是测试助手"
 
-
 class _MemoryStore:
-    """只实现 ChatStore 协议；不参与预算逻辑。"""
 
     def __init__(self) -> None:
         self.messages: dict[str, list[Message]] = {}
@@ -128,12 +117,10 @@ class _MemoryStore:
     async def delete_pending_action(self, session_id: str, user_id: int) -> None:
         return None
 
-
 def _payload(frame: str) -> dict:
     assert frame.startswith("data: "), frame[:40]
     assert frame.endswith("\n\n")
     return json.loads(frame[len("data: "):-2])
-
 
 def _dependencies(model: BaseChatModel, budget: AgentRuntimeBudget) -> AgentDependencies:
     return AgentDependencies(
@@ -144,7 +131,6 @@ def _dependencies(model: BaseChatModel, budget: AgentRuntimeBudget) -> AgentDepe
         import_service=object(),
         runtime_budget=budget,
     )
-
 
 async def _frames(model: BaseChatModel, budget: AgentRuntimeBudget, settings: Settings) -> list[dict]:
     store = _MemoryStore()
@@ -157,14 +143,12 @@ async def _frames(model: BaseChatModel, budget: AgentRuntimeBudget, settings: Se
         )
     ]
 
-
 def _answers(frames: list[dict]) -> list[str]:
     return [
         frame["content"]["text"]
         for frame in frames
         if frame.get("type") == "answer" and frame.get("content", {}).get("text")
     ]
-
 
 @pytest.mark.asyncio
 async def test_tool_budget_run_answers_once_with_single_end() -> None:
@@ -179,7 +163,6 @@ async def test_tool_budget_run_answers_once_with_single_end() -> None:
     assert ends[0] == len(frames) - 1
     assert "已按预算完成" in "".join(_answers(frames))
 
-    # 获准执行的调用只有 2 个，blocked 调用不得伪造 function_call 帧
     starts = [
         frame
         for frame in frames
@@ -187,10 +170,8 @@ async def test_tool_budget_run_answers_once_with_single_end() -> None:
     ]
     assert len(starts) == 2
 
-
 @pytest.mark.asyncio
 async def test_model_budget_run_shows_fallback_and_single_end() -> None:
-    """默认 12 / 8 / 60 组合走完整生产链路：外层图不得先抛 GraphRecursionError。"""
     model = _LoopingModel()
     frames = await _frames(
         model,

@@ -5,7 +5,6 @@ import pytest
 from jobs.indexer.report import build_capacity_report
 from jobs.indexer.main import _embedding_contract
 
-
 def test_capacity_report_projects_document_memory_and_gate():
     report = build_capacity_report(
         sample_bytes=10_000,
@@ -20,14 +19,12 @@ def test_capacity_report_projects_document_memory_and_gate():
     assert report.utilization == pytest.approx(0.05)
     assert report.allowed is True
 
-
 def test_indexer_embedding_contract_uses_configured_release_profile(monkeypatch):
     monkeypatch.delenv("RAG_PROFILE_VERSION", raising=False)
     assert _embedding_contract()["profileVersion"] == "subject-profile-v1"
 
     monkeypatch.setenv("RAG_PROFILE_VERSION", "release-subject-v2")
     assert _embedding_contract()["profileVersion"] == "release-subject-v2"
-
 
 def test_capacity_report_rejects_empty_sample():
     report = build_capacity_report(
@@ -41,7 +38,6 @@ def test_capacity_report_rejects_empty_sample():
     assert report.allowed is False
     assert report.projected_total_bytes == 0
 
-
 def test_capacity_report_json_is_machine_readable():
     report = build_capacity_report(
         sample_bytes=1_000,
@@ -54,7 +50,6 @@ def test_capacity_report_json_is_machine_readable():
     assert payload["allowed"] is True
     assert payload["projected_total_bytes"] == 2_000
 
-
 def test_capacity_report_rounds_per_document_up_for_safety():
     report = build_capacity_report(
         sample_bytes=99,
@@ -66,7 +61,6 @@ def test_capacity_report_rounds_per_document_up_for_safety():
 
     assert report.bytes_per_document == 1
     assert report.projected_total_bytes == 500
-
 
 @pytest.mark.parametrize("field", ["sample_bytes", "redis_used_memory"])
 def test_capacity_report_rejects_negative_measurements(field):

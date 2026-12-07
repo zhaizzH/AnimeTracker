@@ -1,4 +1,3 @@
-"""Bangumi API HTTP 客户端，自动限流 + 重试"""
 
 import logging
 import os
@@ -11,13 +10,10 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = "https://api.bgm.tv"
 
-
 class BangumiClient:
-    """对 Bangumi v0 API 的轻量封装。"""
 
     def __init__(self, access_token: str = "", user_agent: str = "zhaizzH/AnimeTracker",
                  request_delay: float = 0, base_url: str | None = None):
-        # ponytail: 惰性读 env——client 在 load_dotenv() 前就被 import，模块级读取会拿默认值
         self._base_url = base_url or os.getenv("BANGUMI_BASE_URL", DEFAULT_BASE_URL)
         self._session = requests.Session()
         self._session.headers.update({
@@ -29,7 +25,6 @@ class BangumiClient:
         self._request_delay = request_delay
 
     def _request(self, method: str, path: str, **kwargs) -> Any:
-        """发送请求，自动处理限流和重试。"""
         url = f"{self._base_url}{path}"
         timeout = kwargs.pop("timeout", 30)
 
@@ -57,27 +52,22 @@ class BangumiClient:
                     logger.warning("%s 返回 %d（第 %d 次尝试）", path, e.response.status_code, attempt + 1)
                     time.sleep(2 ** attempt)
                     continue
-                # 404 对 NSFW 条目是正常情况，不重试
                 if e.response is not None and e.response.status_code == 404:
                     raise
                 raise
 
-        # 如果三次都 429，抛异常让上层处理
         raise RuntimeError(f"请求 {path} 失败，已达最大重试次数")
 
     def get_subject(self, subject_id: int) -> dict:
-        """GET /v0/subjects/{subject_id} — 条目详情。"""
         return self._request("GET", f"/v0/subjects/{subject_id}")
 
     def get_episodes(self, subject_id: int, type: Optional[int] = None, limit: int = 200, offset: int = 0) -> dict:
-        """GET /v0/episodes?subject_id= — 剧集列表，返回分页结构 {'data':[...], 'total':N}。"""
         params = {"subject_id": subject_id, "limit": limit, "offset": offset}
         if type is not None:
             params["type"] = type
         return self._request("GET", "/v0/episodes", params=params)
 
     def get_all_episodes(self, subject_id: int, limit: int = 200) -> list[dict]:
-        """获取条目的全部剧集，按响应实际条数推进分页偏移量。"""
         if limit < 1:
             raise ValueError("剧集分页 limit 必须为正数")
         offset = 0
@@ -104,13 +94,11 @@ class BangumiClient:
                 return episodes
 
     def get_subject_persons(self, subject_id: int) -> list[dict]:
-        """GET /v0/subjects/{subject_id}/persons — 条目的关联人物。"""
         return self._request("GET", f"/v0/subjects/{subject_id}/persons")
 
     def browse_subjects(self, type: int = 2, year: Optional[int] = None,
                         month: Optional[int] = None, offset: int = 0,
                         limit: int = 25) -> dict:
-        """GET /v0/subjects — 按年份/月份浏览条目。"""
         params = {"type": type, "offset": offset, "limit": limit}
         if year is not None:
             params["year"] = year
@@ -119,7 +107,6 @@ class BangumiClient:
         return self._request("GET", "/v0/subjects", params=params)
 
     def iter_subject_ids(self, subject_type: int = 2, limit: int = 100) -> Iterator[int]:
-        """按页遍历 Bangumi 条目 ID，保留首次出现的顺序。"""
         offset = 0
         seen = set()
         while True:
@@ -136,29 +123,22 @@ class BangumiClient:
 
     def search_subjects(self, keyword: str, filter: Optional[dict] = None,
                         limit: int = 25, offset: int = 0) -> dict:
-        """POST /v0/search/subjects — 搜索条目。"""
         body = {"keyword": keyword, "limit": limit, "offset": offset}
         if filter:
             body["filter"] = filter
         return self._request("POST", "/v0/search/subjects", json=body)
 
     def get_calendar(self) -> list:
-        """GET /calendar — 每日放送（本周播出表）。"""
         return self._request("GET", "/calendar")
 
     def get_relations(self, subject_id: int) -> list[dict]:
-        """GET /v0/subjects/{subject_id}/subjects — 条目关联列表。"""
         return self._request("GET", f"/v0/subjects/{subject_id}/subjects")
 
     def get_subject_characters(self, subject_id: int) -> list[dict]:
-        """GET /v0/subjects/{subject_id}/characters — 条目的关联角色（含声优）。"""
         return self._request("GET", f"/v0/subjects/{subject_id}/characters")
 
     def get_person(self, person_id: int) -> dict:
-        """GET /v0/persons/{person_id} — 人物详情。"""
         return self._request("GET", f"/v0/persons/{person_id}")
 
     def get_character(self, character_id: int) -> dict:
-        """GET /v0/characters/{character_id} — 角色详情。"""
         return self._request("GET", f"/v0/characters/{character_id}")
-

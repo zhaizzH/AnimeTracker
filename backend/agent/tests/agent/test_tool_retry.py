@@ -1,8 +1,3 @@
-"""AC5 / AC6：只读工具的一次结果感知重试（design D2 重试判据 / D4）。
-
-资格默认拒绝：只有 ``@tool_call_status(retryable_read=True)`` 的工具能重试。
-写操作、PendingAction 状态工具与导入工具即使抛瞬时异常也不重试。
-"""
 
 from __future__ import annotations
 
@@ -46,9 +41,7 @@ READ_TOOLS = {
     "rag_recommend_subjects",
 }
 
-
 class _OneToolCallModel(BaseChatModel):
-    """只调一次工具，看到 ToolMessage 后作答。"""
 
     tool_name: str = "x"
 
@@ -68,9 +61,7 @@ class _OneToolCallModel(BaseChatModel):
             )
         return ChatResult(generations=[ChatGeneration(message=reply)])
 
-
 def _run(tool_obj, *, name: str, with_status: bool = True) -> list:
-    """真实 create_agent 跑一次工具调用；返回实际的 ToolMessage 列表。"""
     middleware = [build_readonly_tool_retry_middleware([tool_obj])]
     if with_status:
         middleware.insert(0, build_tool_status_middleware())
@@ -85,9 +76,7 @@ def _run(tool_obj, *, name: str, with_status: bool = True) -> list:
     messages = list(result.get("messages") or [])
     return [m for m in messages if isinstance(m, ToolMessage)]
 
-
 class _Flaky:
-    """前 N 次按脚本失败，之后成功。"""
 
     def __init__(self, outcomes: list[object]) -> None:
         self.outcomes = outcomes
@@ -100,11 +89,9 @@ class _Flaky:
             raise outcome
         return json.dumps(outcome, ensure_ascii=False)
 
-
 @pytest.fixture(autouse=True)
 def _fast_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.agent.budget_middleware.RETRY_DELAY_SECONDS", 0)
-
 
 @pytest.fixture
 def unique_names():
@@ -113,7 +100,6 @@ def unique_names():
     for name in created:
         _REGISTERED.pop(name, None)
         _RETRYABLE_READ_TOOLS.discard(name)
-
 
 def _read_tool(name: str, impl: _Flaky, created: list[str]):
     created.append(name)
@@ -126,7 +112,6 @@ def _read_tool(name: str, impl: _Flaky, created: list[str]):
 
     return _probe
 
-
 def _write_tool(name: str, impl: _Flaky, created: list[str]):
     created.append(name)
 
@@ -137,10 +122,6 @@ def _write_tool(name: str, impl: _Flaky, created: list[str]):
         return impl()
 
     return _probe
-
-
-# --------------------------------------------------------------- 资格契约
-
 
 def test_only_declared_read_tools_are_retryable() -> None:
     from app.agent.admin.import_tool import build_trigger_recent_import_tool
@@ -166,9 +147,7 @@ def test_only_declared_read_tools_are_retryable() -> None:
         *build_subject_resolution_tools(dummy, dummy),
         *build_wishlist_tools(dummy),
         build_trigger_recent_import_tool(dummy),
-        # 导航无 IO 也无状态，但它是用户可见动作，不属「安全只读查询」
         build_request_navigation_tool(),
-        # 纯本地时间工具，不涉瞬时故障；标成可重试只会无谓延迟作答
         get_current_time,
     ]
 
@@ -178,7 +157,6 @@ def test_only_declared_read_tools_are_retryable() -> None:
 
     for write_tool in writes:
         assert write_tool.name not in _RETRYABLE_READ_TOOLS, f"{write_tool.name} 不得重试"
-
 
 def test_later_declaration_without_flag_revokes_retry(unique_names) -> None:
     created = unique_names
@@ -199,10 +177,6 @@ def test_later_declaration_without_flag_revokes_retry(unique_names) -> None:
         return "ok"
 
     assert "probe_revoke" not in _RETRYABLE_READ_TOOLS
-
-
-# --------------------------------------------------------------- 行为矩阵
-
 
 @pytest.mark.parametrize(
     ("outcomes", "label"),
@@ -233,7 +207,6 @@ def test_retryable_failure_is_retried_once(unique_names, caplog, outcomes, label
     assert retries[0]["retryCount"] == 1
     assert retries[0]["toolName"] == "probe_retry_ok"
 
-
 def test_exhausted_retry_keeps_second_error_shape(unique_names) -> None:
     impl = _Flaky([{"error": True, "retryable": True, "code": 503}])
     probe = _read_tool("probe_retry_503", impl, unique_names)
@@ -244,13 +217,12 @@ def test_exhausted_retry_keeps_second_error_shape(unique_names) -> None:
     payload = json.loads(tool_messages[-1].content)
     assert payload == {"error": True, "retryable": True, "code": 503}
 
-
 @pytest.mark.parametrize(
     "outcome",
     [
-        {"error": True, "code": 404},  # REJECTED
-        {"ok": True},  # 普通成功
-        "not-json",  # 非 JSON
+        {"error": True, "code": 404},
+        {"ok": True},
+        "not-json",
     ],
 )
 def test_non_retryable_results_hit_once(unique_names, caplog, outcome) -> None:
@@ -265,14 +237,11 @@ def test_non_retryable_results_hit_once(unique_names, caplog, outcome) -> None:
     assert impl.calls == 1
     assert not [r for r in caplog.records if "agent.tool.retry" in r.getMessage()]
 
-
 @pytest.mark.parametrize(
     "outcome",
     [
         httpx.ConnectError("boom"),
-        # UNAVAILABLE：写工具在 5xx/429/连接失败时真的会拿到这个形状
         {"error": True, "retryable": True, "code": 503},
-        # UNKNOWN：写超时的真实形状（classify(timed_out=True)），重试会造重复写入
         {"error": True, "indeterminate": True},
     ],
 )
@@ -287,10 +256,8 @@ def test_write_tools_are_never_retried(unique_names, caplog, outcome) -> None:
 
     assert impl.calls == 1, "写工具不得重试"
     assert not [r for r in caplog.records if "agent.tool.retry" in r.getMessage()]
-    # 结构化错误原样透传；异常由外层状态中间件转成既有 {"error": ...} 形状
     payload = json.loads(tool_messages[-1].content)
     assert payload.get("error")
-
 
 def test_non_transient_exception_propagates_without_retry(unique_names) -> None:
     impl = _Flaky([ValueError("不允许重试")])
@@ -300,7 +267,6 @@ def test_non_transient_exception_propagates_without_retry(unique_names) -> None:
 
     assert impl.calls == 1
     assert json.loads(tool_messages[-1].content) == {"error": "不允许重试"}
-
 
 def test_read_only_timeout_classes_are_transient(unique_names) -> None:
     for exc in (
@@ -320,9 +286,7 @@ def test_read_only_timeout_classes_are_transient(unique_names) -> None:
         _run(probe, name=name)
         assert impl.calls == 2, f"{exc!r} 属于瞬时异常，应重试一次"
 
-
 def test_retry_emits_single_function_call_pair(unique_names) -> None:
-    """一次逻辑工具调用只发一组 start/end；重试只多一条日志。"""
     from app.chat.event_sink import reset_event_sink, set_event_sink
     from app.chat.events import AgentEvent, AgentEventType
 

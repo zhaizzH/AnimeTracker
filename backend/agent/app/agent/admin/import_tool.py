@@ -3,7 +3,6 @@ from langchain_core.tools import tool
 from app.admin.import_service import ImportAlreadyRunning, ImportService
 from app.agent.middleware import tool_call_status
 
-
 def build_trigger_recent_import_tool(import_service: ImportService):
     @tool
     @tool_call_status(display_name="导入最近新番")

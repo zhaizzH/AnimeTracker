@@ -1,4 +1,3 @@
-"""评测指标单元测试。"""
 
 import pytest
 
@@ -11,7 +10,6 @@ from tests.evals.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
-
 
 class TestPrecisionAtK:
     def test_all_hits(self):
@@ -32,7 +30,6 @@ class TestPrecisionAtK:
     def test_k_zero(self):
         assert precision_at_k([1, 2], [1], k=0) == 0.0
 
-
 class TestRecallAtK:
     def test_full_recall(self):
         assert recall_at_k([1, 2, 3], [1, 2], k=3) == 1.0
@@ -48,7 +45,6 @@ class TestRecallAtK:
 
     def test_empty_both(self):
         assert recall_at_k([], [], k=5) == 1.0
-
 
 class TestReciprocalRank:
     def test_first_hit(self):
@@ -68,7 +64,6 @@ class TestReciprocalRank:
 
     def test_empty_expected(self):
         assert reciprocal_rank([1, 2], []) == 0.0
-
 
 class TestDCG:
     def test_perfect_order(self):
@@ -92,7 +87,6 @@ class TestDCG:
         assert dcg_at_k([], [1, 2], k=5) == 0.0
         assert ideal_dcg_at_k([], k=5) == 0.0
 
-
 class TestNDCG:
     def test_perfect_score(self):
         assert ndcg_at_k([1, 2, 3], [1, 2, 3], k=3) == 1.0
@@ -106,7 +100,6 @@ class TestNDCG:
 
     def test_empty_expected(self):
         assert ndcg_at_k([1, 2], [], k=5) == 0.0
-
 
 class TestMustContain:
     def test_all_present(self):

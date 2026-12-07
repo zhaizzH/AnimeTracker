@@ -1,6 +1,5 @@
 from app.entities import CreditType, SubjectPersonCredit
 
-
 def test_unresolved_credit_maps_to_placeholder_row():
     row = SubjectPersonCredit(
         id=1,
@@ -14,7 +13,6 @@ def test_unresolved_credit_maps_to_placeholder_row():
     assert row.person_id is None
     assert row.name == "制作委员会"
     assert row.credit_type is CreditType.ORGANIZATION
-
 
 def test_resolved_credit_has_fk_and_no_placeholder_name():
     row = SubjectPersonCredit(

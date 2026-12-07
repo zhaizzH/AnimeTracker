@@ -1,4 +1,3 @@
-"""RRF 融合、重排与候选解析纯函数（从 retrieval.py 拆出，move-only）。"""
 from __future__ import annotations
 
 from array import array
@@ -13,7 +12,6 @@ from app.rag.user_profile import UserPreference
 def reciprocal_rank_fusion(
     lexical: Sequence[Any], semantic: Sequence[Any], *, k: int = 60
 ) -> list[Any]:
-    """按固定 RRF 公式融合，平分时保持最早出现的候选顺序。"""
     scores: dict[int, float] = {}
     reasons: dict[int, set[str]] = {}
     originals: dict[int, Any] = {}
@@ -49,10 +47,6 @@ def as_candidates(response: Any, reason: str, candidate_type: type) -> list[Any]
     for item in rows:
         if not isinstance(item, Mapping):
             continue
-        # 业务侧词法候选用公开字段 ``subjectId``，
-        # 而 Redis/旧适配器使用 ``subject_id`` 或 ``id``。
-        # 在此边界统一三者，避免有效的 FULLTEXT 响应
-        # 在 RRF 前被静默丢弃。
         raw_id = item.get("subject_id", item.get("subjectId", item.get("id")))
         if isinstance(raw_id, bool):
             continue
@@ -106,15 +100,12 @@ def rerank(
         if query.semantic_query and isinstance(raw_tags, (list, tuple, set)):
             semantic_text = query.semantic_query.strip().casefold()
             if any(str(tag).strip().casefold() == semantic_text for tag in raw_tags):
-                # 元标签是语义标签用例的权威证据；
-                # 在有界结果集中保留精确标签匹配。
                 result += 0.35
         return min(result, 1.0)
 
     return sorted(candidates, key=lambda item: (-score(item), item.subject_id))
 
 def has_textual_intent(query: RetrievalQuery) -> bool:
-    """是否允许排序对结构化结果集重新排序。"""
     return bool(query.semantic_query or query.keywords)
 
 def freshness(value: Any, today: date) -> float:

@@ -1,10 +1,3 @@
-"""Person/Character 详情回填 worker。
-
-低速批次消费 job 表（type=ENTITY_DETAIL），尊重上游限速预算，
-避免与 Subject importer 争用同一锁。
-
-详情失败只影响该实体的丰富字段，不删除已有摘要与关系。
-"""
 
 from __future__ import annotations
 
@@ -18,12 +11,9 @@ from jobs.importer.client import BangumiClient
 
 logger = logging.getLogger(__name__)
 
-# 回填默认限速：每次请求间隔（秒），避免与 importer 争用
 DEFAULT_REQUEST_DELAY = 1.5
 
-
 class BackfillWorker:
-    """渐进回填 Person/Character 详情。"""
 
     def __init__(
         self,
@@ -43,7 +33,6 @@ class BackfillWorker:
         self._max_batches = max_batches
 
     def run(self) -> dict[str, int]:
-        """执行回填循环，返回统计。"""
         stats = {"processed": 0, "completed": 0, "failed": 0, "abandoned": 0}
         batches_run = 0
 
@@ -79,7 +68,6 @@ class BackfillWorker:
         return stats
 
     def _process_job(self, job: DetailJob) -> None:
-        """处理单条回填任务。"""
         if job.entity_kind == EntityKind.PERSON:
             self._backfill_person(job)
         elif job.entity_kind == EntityKind.CHARACTER:
@@ -88,26 +76,20 @@ class BackfillWorker:
             raise ValueError(f"不支持的 entity_kind: {job.entity_kind}")
 
     def _backfill_person(self, job: DetailJob) -> None:
-        """获取 Person 详情并幂等写入。"""
         from sqlalchemy import text
 
         raw = self._client.get_person(job.source_id)
         source_hash = compute_source_hash(raw)
 
-        # 检查 hash 是否变化（避免无意义写入）
         existing = self._session.execute(
             text("SELECT source_hash FROM person WHERE id=:id"),
             {"id": job.entity_id},
         ).scalar()
         if existing == source_hash:
-            # 数据未变化，直接标记完成
             self._repo.mark_completed(job.id, source_hash=source_hash, lease_updated_at=job.claimed_at)
             return
 
-        # 规范化并写入详情
         infobox = raw.get("infobox") or []
-        # PersonDetail 把 career 作为一等字段暴露。存在该载荷时予以保留；
-        # infobox 解析仅作为旧快照的兼容兜底。
         career = raw.get("career") or _extract_career(infobox)
         summary = raw.get("summary") or ""
         images = raw.get("images") or {}
@@ -131,12 +113,9 @@ class BackfillWorker:
                 "now": now,
             },
         )
-        # 写入别名
         aliases = _extract_aliases(infobox)
         self._replace_person_aliases(job.entity_id, aliases)
 
-        # 完成任务前持久化可重放的检查点。详情接口目前都是单次响应，
-        # 但保留 source/hash 信封能让暂停/恢复以及未来的分页载荷保持幂等。
         self._repo.save_checkpoint(
             job.id,
             {"sourceId": job.source_id, "sourceHash": source_hash, "entityKind": "PERSON"},
@@ -144,7 +123,6 @@ class BackfillWorker:
         self._repo.mark_completed(job.id, source_hash=source_hash, lease_updated_at=job.claimed_at)
 
     def _backfill_character(self, job: DetailJob) -> None:
-        """获取 Character 详情并幂等写入。"""
         from sqlalchemy import text
 
         raw = self._client.get_character(job.source_id)
@@ -190,7 +168,6 @@ class BackfillWorker:
         self._repo.mark_completed(job.id, source_hash=source_hash, lease_updated_at=job.claimed_at)
 
     def _replace_person_aliases(self, person_id: int, aliases: list[str]) -> None:
-        """replace-set 写入 person_alias。"""
         from sqlalchemy import bindparam, text
 
         now = _now()
@@ -210,7 +187,6 @@ class BackfillWorker:
         self._session.execute(deactivate, {"person_id": person_id, "now": now, "names": aliases})
 
     def _replace_character_aliases(self, character_id: int, aliases: list[str]) -> None:
-        """replace-set 写入 character_alias。"""
         from sqlalchemy import bindparam, text
 
         now = _now()
@@ -229,9 +205,7 @@ class BackfillWorker:
         ).bindparams(bindparam("names", expanding=True))
         self._session.execute(deactivate, {"character_id": character_id, "now": now, "names": aliases})
 
-
 def _extract_career(infobox: list[dict]) -> list[str]:
-    """从 infobox 提取职业信息。"""
     careers = []
     for field in infobox:
         if field.get("key") in ("职业", "career", "occupation"):
@@ -242,9 +216,7 @@ def _extract_career(infobox: list[dict]) -> list[str]:
                 careers.append(str(value))
     return careers
 
-
 def _extract_aliases(infobox: list[dict]) -> list[str]:
-    """从 infobox 提取别名。"""
     alias_keys = ("别名", "中文名", "英文名", "日文名", "罗马音", "alias", "name_en", "name_cn", "name_jp")
     aliases = []
     seen: set[str] = set()
@@ -269,11 +241,9 @@ def _extract_aliases(infobox: list[dict]) -> list[str]:
                 aliases.append(part)
     return aliases
 
-
 def _json_dumps(value: Any) -> str:
     import json
     return json.dumps(value, ensure_ascii=False, default=str)
-
 
 def _now():
     from datetime import datetime

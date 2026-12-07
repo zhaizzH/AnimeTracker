@@ -1,11 +1,9 @@
 from typing import Protocol, runtime_checkable
 
-
 @runtime_checkable
 class ModelConfigRepository(Protocol):
     def get(self) -> dict | None: ...
     def set(self, config: dict) -> None: ...
-
 
 @runtime_checkable
 class PromptRepository(Protocol):
@@ -13,7 +11,6 @@ class PromptRepository(Protocol):
     def get(self, key: str, fallback_path: str | None = None) -> str: ...
     def set(self, key: str, content: str) -> None: ...
     def reset(self, key: str) -> str: ...
-
 
 @runtime_checkable
 class JobLauncher(Protocol):

@@ -32,13 +32,10 @@ from app.rag.seasons import season_month_range
 from tests.evals.runner import EvalConfig, evaluate_case, load_golden_dataset
 from tests.evals.schemas import CaseResult, GoldenCase
 
-
 SHADOW_REPORT_SCHEMA = "rag-shadow-eval-v1"
 EvalStatus = Literal["SHADOW_ONLY", "RELEASE_CANDIDATE"]
 
-
 class ShadowEvalReport(BaseModel):
-    """面向影子或发布候选的、与门禁兼容的评估报告。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -87,10 +84,8 @@ class ShadowEvalReport(BaseModel):
             raise ValueError("embedding contract release profile 与报告不一致")
         return self
 
-
 @dataclass(frozen=True)
 class ShadowLexicalSearch:
-    """面向单个候选版本的只读 MySQL FULLTEXT 适配器。"""
 
     engine: Engine
     index_version: str
@@ -115,9 +110,7 @@ class ShadowLexicalSearch:
             ],
         }
 
-
 def build_shadow_sql(query: RetrievalQuery, *, index_version: str, limit: int = 50) -> tuple[str, dict[str, Any]]:
-    """构造参数化的影子 SQL；任何查询文本都不会成为 SQL 语法。"""
 
     _validate_version(index_version)
     if not 1 <= limit <= 50:
@@ -191,7 +184,6 @@ def build_shadow_sql(query: RetrievalQuery, *, index_version: str, limit: int = 
     if terms:
         order_by = "lexical_score DESC, s.score DESC, s.rating_total DESC, s.id ASC"
     else:
-        # 让纯过滤用例与黄金快照生成器的确定性 subject 排序保持一致。
         order_by = "s.score DESC, s.rating_total DESC, s.id ASC"
     sql = (
         "SELECT d.entity_id AS subject_id, s.name, s.name_cn, "
@@ -201,7 +193,6 @@ def build_shadow_sql(query: RetrievalQuery, *, index_version: str, limit: int = 
         f" ORDER BY {order_by} LIMIT :limit"
     )
     return sql, params
-
 
 def run_shadow_eval(
     *,
@@ -215,11 +206,6 @@ def run_shadow_eval(
     token: str | None = None,
     status: EvalStatus = "SHADOW_ONLY",
 ) -> ShadowEvalReport:
-    """在不需要 ACTIVE 发布的情况下精确评估 120 个用例。
-
-    ``RELEASE_CANDIDATE`` 刻意只在 120/120 全部通过时可用。
-    调用方在激活 MySQL 发布前仍需产出其余门禁报告。
-    """
 
     _validate_version(index_version)
     dataset = load_golden_dataset(dataset_path)
@@ -317,7 +303,6 @@ def run_shadow_eval(
     }
     return ShadowEvalReport.model_validate(report)
 
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--index-version", required=True)
@@ -353,11 +338,9 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({key: value for key, value in report.model_dump().items() if key != "caseResults"}, ensure_ascii=False, indent=2))
     return 0 if report.requiredFailed == 0 else 1
 
-
 def _validate_version(value: str) -> None:
     if not isinstance(value, str) or not value or ":" in value or any(char.isspace() for char in value):
         raise ValueError("index_version 无效")
-
 
 def _single_subject_profile(connection: Any, index_version: str) -> str:
     rows = connection.execute(
@@ -374,21 +357,13 @@ def _single_subject_profile(connection: Any, index_version: str) -> str:
         raise ValueError(f"候选版本包含多个 SUBJECT profile_version: {sorted(profiles)}")
     return next(iter(profiles))
 
-
 def _required_case_passed(case: GoldenCase, retrieved_ids: list[int]) -> bool:
-    """评估硬性要求，且不与排序黄金数据混淆。
-
-    ``expected_subject_ids`` 是用于 Recall/MRR/nDCG 的有序相关性数据；
-    ``must_contain_all`` 是显式的通过/失败集合。
-    没有预期结果的用例属于严格的无结果校验。
-    """
     retrieved = set(retrieved_ids)
     required = set(case.expectation.must_contain_all)
     if required:
         return required.issubset(retrieved)
     expected = set(case.expectation.expected_subject_ids)
     return expected.issubset(retrieved) if expected else not retrieved
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

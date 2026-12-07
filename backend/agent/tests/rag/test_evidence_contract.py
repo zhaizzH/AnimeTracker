@@ -1,32 +1,17 @@
-"""EvidenceCandidate 契约测试。
-
-Agent 返回的每项推荐必须携带可验证证据。
-use_case._compact 现在输出完整的证据字段，包括：
-- summaryExcerpt / summarySource
-- matchedTags / matchedCredits / matchedCharacters / matchedRelations
-- ratingTotal / collectionTotal（热度）
-- airStatus（播出状态）
-- sourceFetchedAt（数据时间）
-- sourceRefs（来源引用）
-"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from typing import Any
 
-
 from app.rag.retrieval import RagRetrievalService, RetrievalCandidate
 from tests.rag._harness import build_retrieval, stub_evidence
 from app.rag.schemas import RetrievalQuery
 from app.rag.use_case import RetrieveSubjectsUseCase
 
-
 class TestEvidenceCandidateOutput:
-    """use_case._compact 必须输出完整的证据字段。"""
 
     def test_compact_has_summary_excerpt(self):
-        """有证据时必须包含简介摘录。"""
         candidate = _evidence_candidate()
         compact = RetrieveSubjectsUseCase._compact(candidate)
         assert compact["summaryExcerpt"] == "这是一个测试动画的简介。"
@@ -59,7 +44,6 @@ class TestEvidenceCandidateOutput:
 
     def test_compact_has_air_status(self):
         compact = RetrieveSubjectsUseCase._compact(_evidence_candidate())
-        # 仅凭首播日期无法证明番剧已完结。
         assert compact["airStatus"] == "UNKNOWN"
         assert compact["airDate"] == "2024-01-01"
 
@@ -79,7 +63,6 @@ class TestEvidenceCandidateOutput:
         assert "https://bgm.tv/subject/1" in compact["sourceRefs"]
 
     def test_compact_without_evidence_has_defaults(self):
-        """无证据时字段使用默认值，不崩溃。"""
         candidate = RetrievalCandidate(
             subject_id=2,
             retrieval_score=0.5,
@@ -94,12 +77,9 @@ class TestEvidenceCandidateOutput:
         assert compact["sourceRefs"] == ["https://bgm.tv/subject/2"]
         assert compact["airStatus"] == "UNKNOWN"
 
-
 class TestBusinessVerificationRequired:
-    """未经 Business 回查的候选不得进入模型上下文。"""
 
     def test_unverified_candidates_excluded(self):
-        """Business 回查失败的候选应当被排除。"""
 
         def failing_authority(ids, token=None, exclude_collected=False):
             return {"error": "unavailable"}
@@ -117,12 +97,9 @@ class TestBusinessVerificationRequired:
         for item in result.items:
             assert item.details is not None, "候选必须有 Business 验证的 details"
 
-
 class TestEvidenceEnrichment:
-    """RagRetrievalService 在权威回查后应调用 evidence_lookup  enrich 候选。"""
 
     def test_enrich_attaches_evidence(self):
-        """evidence_lookup 成功时，候选应携带 evidence 字段。"""
         evidence_data = [
             {
                 "subjectId": 1,
@@ -168,7 +145,6 @@ class TestEvidenceEnrichment:
         assert result.items[0].evidence["metaTags"] == ["SF"]
 
     def test_structured_filters_run_after_evidence_enrichment(self):
-        """批量权威回查的基础字段不足时，结构化过滤必须使用 Evidence。"""
         evidence_calls = []
         evidence_data = [
             {
@@ -180,8 +156,6 @@ class TestEvidenceEnrichment:
                 "score": 8.5,
                 "ratingTotal": 1500,
                 "airDate": "2024-01-01",
-                # 权威 SQL 会计算 airStatus，本过滤器必须消费该字段；
-                # 基于日期的保守兜底刻意拒绝推断为 FINISHED。
                 "airStatus": "FINISHED",
             },
             {
@@ -198,8 +172,6 @@ class TestEvidenceEnrichment:
         ]
 
         def mock_authority(ids, token=None, exclude_collected=False):
-            # 这与 /subjects/batch 一致：权威边界不要求
-            # metaTags、score、ratingTotal 或 airDate 字段。
             return [
                 {"id": subject_id, "type": 2, "nsfw": False, "active": True}
                 for subject_id in ids
@@ -234,7 +206,6 @@ class TestEvidenceEnrichment:
         assert evidence_calls == [[1, 2]]
 
     def test_enrich_failure_is_fail_closed(self):
-        """evidence_lookup 失败时，不返回未经证据回查的候选。"""
 
         def failing_evidence(ids, token=None):
             raise ConnectionError("evidence service down")
@@ -256,7 +227,6 @@ class TestEvidenceEnrichment:
         assert result.reason == "evidence_unavailable"
 
     def test_enrich_error_response_is_fail_closed(self):
-        """evidence_lookup 返回错误时，不返回未经证据回查的候选。"""
 
         def error_evidence(ids, token=None):
             return {"error": True, "message": "bad request"}
@@ -278,7 +248,6 @@ class TestEvidenceEnrichment:
         assert result.reason == "evidence_unavailable"
 
     def test_enrich_partial_response_is_fail_closed(self):
-        """Evidence 只返回部分候选时，整批不得进入模型上下文。"""
 
         def mock_authority(ids, token=None, exclude_collected=False):
             return [
@@ -299,7 +268,6 @@ class TestEvidenceEnrichment:
         assert result.reason == "evidence_unavailable"
 
     def test_enrich_duplicate_subject_id_is_fail_closed(self):
-        """Evidence 对同一合法 ID 返回两行时，整批拒绝且两行都不进上下文。"""
 
         def mock_authority(ids, token=None, exclude_collected=False):
             return [
@@ -307,9 +275,6 @@ class TestEvidenceEnrichment:
                 {"id": 2, "name": "Two", "type": 2, "nsfw": False, "active": True},
             ]
 
-        # 同一合法 subjectId 出现两行自相矛盾的数据。旧代码的字典赋值
-        # 会静默保留最后一行，而键集合完整性校验仍会通过，
-        # 于是错误的行成了权威数据。
         def duplicate_evidence(ids, token=None):
             return [
                 {"subjectId": 1, "type": 2, "nsfw": False, "active": True, "summary": "first row"},
@@ -329,9 +294,6 @@ class TestEvidenceEnrichment:
         assert result.items == []
         assert result.reason == "evidence_unavailable"
 
-        # ``result.items`` 为空，因此对其断言没有意义。直接调用
-        # 失败即闭合边界，证明没有候选会带着任一矛盾行离开，
-        # 且输入候选不会被原地修改。
         candidates = [
             RetrievalCandidate(subject_id=1, retrieval_score=1.0, retrieval_reason="lexical"),
             RetrievalCandidate(subject_id=2, retrieval_score=0.5, retrieval_reason="lexical"),
@@ -342,7 +304,6 @@ class TestEvidenceEnrichment:
         assert all(candidate.evidence is None for candidate in candidates)
 
     def test_enrich_non_numeric_subject_id_is_fail_closed(self):
-        """Evidence 返回非法 subjectId 时，不应让解析异常穿透。"""
 
         def mock_authority(ids, token=None, exclude_collected=False):
             return [{"id": 1, "name": "Test", "type": 2, "nsfw": False, "active": True}]
@@ -360,7 +321,6 @@ class TestEvidenceEnrichment:
         assert result.reason == "evidence_unavailable"
 
     def test_enrich_unsafe_response_is_fail_closed(self):
-        """Evidence 返回 NSFW 或非动画候选时，整批拒绝。"""
 
         def mock_authority(ids, token=None, exclude_collected=False):
             return [{"id": 1, "name": "Test", "type": 2, "nsfw": False, "active": True}]
@@ -378,7 +338,6 @@ class TestEvidenceEnrichment:
         assert result.reason == "evidence_unavailable"
 
     def test_enrich_inactive_response_is_fail_closed(self):
-        """Evidence 必须明确标记为 active，缺失/失效都不能进入上下文。"""
 
         def mock_authority(ids, token=None, exclude_collected=False):
             return [{"id": 1, "name": "Test", "type": 2, "nsfw": False, "active": True}]
@@ -395,9 +354,7 @@ class TestEvidenceEnrichment:
         assert result.items == []
         assert result.reason == "evidence_unavailable"
 
-
 class TestMapEvidence:
-    """_map_evidence 应正确映射 EvidenceCandidateVO 字段。"""
 
     def test_maps_all_fields(self):
         ev = {
@@ -440,10 +397,6 @@ class TestMapEvidence:
         assert mapped["relations"] == []
         assert mapped["summaryExcerpt"] == ""
 
-
-# --- 测试辅助 ---
-
-
 @dataclass(frozen=True)
 class _MockIndex:
     _search_fn: Any
@@ -454,20 +407,16 @@ class _MockIndex:
     def semantic_search(self, expression, vector, limit=50):
         return []
 
-
 @dataclass(frozen=True)
 class _MockEmbeddings:
     def embed_documents(self, texts):
         return [[0.0] * 1024 for _ in texts]
 
-
 def MockIndex(search_fn):
     return _MockIndex(search_fn)
 
-
 def MockEmbeddings():
     return _MockEmbeddings()
-
 
 def _evidence_candidate() -> RetrievalCandidate:
     return RetrievalCandidate(

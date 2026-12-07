@@ -1,7 +1,3 @@
-"""design D1：嵌套图（create_agent）里工具写的 ``navigation_intent`` 必须由 run_domain_agent 回传。
-
-不回传时外层图的条件边永远读不到 intent，emitter 永不执行且**没有任何报错**。
-"""
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult

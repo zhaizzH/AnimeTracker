@@ -1,7 +1,5 @@
-"""多实体 profile 构建测试。"""
 
 from __future__ import annotations
-
 
 from app.entities.enums import EntityKind
 from app.rag.multi_profile import (
@@ -16,7 +14,6 @@ from app.rag.multi_profile import (
 
 MODEL = "text-embedding-v4"
 DIMS = 1024
-
 
 class TestBuildPersonProfile:
     def test_deterministic(self):
@@ -54,7 +51,6 @@ class TestBuildPersonProfile:
         profile = build_person_profile(source, MODEL, DIMS)
         assert len(profile.content_hash) == 64
 
-
 class TestBuildCharacterProfile:
     def test_deterministic(self):
         source = CharacterProfileSource(name="初音ミク", voice_actors=("藤田咲",))
@@ -82,7 +78,6 @@ class TestBuildCharacterProfile:
         assert "角色名：Test" in profile.text
         assert "别名" not in profile.text
 
-
 class TestBuildEpisodeProfile:
     def test_deterministic(self):
         source = EpisodeProfileSource(subject_title="進撃の巨人", sort=1.0, name="第1話")
@@ -102,7 +97,6 @@ class TestBuildEpisodeProfile:
         profile = build_episode_profile(source, MODEL, DIMS)
         assert "集数" not in profile.text
         assert "OVA" in profile.text
-
 
 class TestProfileVersioning:
     def test_all_entity_kinds_have_versions(self):

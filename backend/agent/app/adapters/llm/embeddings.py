@@ -4,33 +4,25 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-
 EMBEDDING_MODEL = "text-embedding-v4"
 EMBEDDING_DIMENSIONS = 1024
 _MAX_BATCH_SIZE = 10
 
-
 class EmbeddingError(RuntimeError):
-    """Embedding 供应商失败的稳定基类。"""
-
+    pass
 
 class EmbeddingRateLimited(EmbeddingError):
     pass
 
-
 class EmbeddingUnavailable(EmbeddingError):
     pass
-
 
 class EmbeddingResponseError(EmbeddingError):
     pass
 
-
 Transport = Callable[..., Any]
 
-
 class DashScopeEmbeddingClient:
-    """DashScope text-embedding-v4 的小型同步适配器。"""
 
     def __init__(
         self,
@@ -78,12 +70,10 @@ class DashScopeEmbeddingClient:
             raise EmbeddingResponseError("向量响应条数不匹配")
         return [_validate_embedding(item, index, self._dimensions) for index, item in enumerate(items)]
 
-
 def _dashscope_transport(**kwargs: Any) -> Any:
     import dashscope
 
     return dashscope.TextEmbedding.call(**kwargs)
-
 
 def _validate_status(response: Any) -> None:
     status_code = _field(response, "status_code")
@@ -100,7 +90,6 @@ def _validate_status(response: Any) -> None:
             raise EmbeddingRateLimited("向量接口限流")
         raise EmbeddingResponseError("向量 API 状态码无效")
 
-
 def _embedding_items(response: Any) -> Sequence[Any]:
     if _is_vector_sequence(response):
         return response
@@ -112,7 +101,6 @@ def _embedding_items(response: Any) -> Sequence[Any]:
     if not _is_embedding_item_sequence(embeddings):
         raise EmbeddingResponseError("向量响应无效")
     return embeddings
-
 
 def _validate_embedding(item: Any, index: int, dimensions: int) -> list[float]:
     text_index = _field(item, "text_index")
@@ -136,24 +124,20 @@ def _validate_embedding(item: Any, index: int, dimensions: int) -> list[float]:
         values.append(normalized)
     return values
 
-
 def _field(value: Any, name: str) -> Any:
     if isinstance(value, Mapping):
         return value.get(name)
     return getattr(value, name, None)
-
 
 def _is_vector_sequence(value: Any) -> bool:
     return isinstance(value, Sequence) and not isinstance(value, (str, bytes)) and (
         not value or isinstance(value[0], (int, float))
     )
 
-
 def _is_embedding_item_sequence(value: Any) -> bool:
     return isinstance(value, Sequence) and not isinstance(value, (str, bytes)) and (
         not value or not isinstance(value[0], (int, float))
     )
-
 
 def _is_rate_limited(value: object) -> bool:
     return "rate" in str(value).lower() or "throttl" in str(value).lower()

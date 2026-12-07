@@ -1,9 +1,3 @@
-"""RAG 检索的测试夹具：把「服务 + 已绑定 lookups」绑成一个对象。
-
-生产侧的 token 绑定发生在请求边界（``BusinessGateway.for_user``），检索层拿到的是
-不带 token 的调用面。测试沿用旧的构造参数名，``retrieve(...)`` 仍接受并忽略
-``token=``，因此既有断言不需要改写。
-"""
 
 from __future__ import annotations
 
@@ -13,14 +7,11 @@ from app.adapters.business_http import HttpBusinessGateway
 from app.rag.retrieval import RagLookups, RagRetrievalService
 from app.rag.use_case import RetrieveSubjectsUseCase
 
-
 def stub_evidence(ids):
-    """最小合法 Evidence 响应：只满足安全边界，不携带任何富字段。"""
     return [
         {"subjectId": subject_id, "type": 2, "nsfw": False, "active": True}
         for subject_id in ids
     ]
-
 
 class RetrievalHarness:
     def __init__(
@@ -46,7 +37,6 @@ class RetrievalHarness:
     def retrieve(self, query, *, token: str | None = None, **kwargs):
         return self.service.retrieve(query, lookups=self.lookups, **kwargs)
 
-
 def build_retrieval(
     index: Any,
     embeddings: Any,
@@ -67,9 +57,7 @@ def build_retrieval(
         lexical_search=lexical_search,
     )
 
-
 class _StubGateway(HttpBusinessGateway):
-    """只拦领域方法的网关替身：``for_user`` 用真实实现，绑定逻辑仍在被测范围内。"""
 
     def __init__(self, *, authority_lookup, business_search, evidence_lookup=None) -> None:
         super().__init__("http://test")
@@ -88,7 +76,6 @@ class _StubGateway(HttpBusinessGateway):
     def batch_evidence(self, ids, *, token=None):
         return self._evidence(list(ids)) if self._evidence is not None else None
 
-
 def build_use_case(
     *,
     index: Any,
@@ -98,7 +85,6 @@ def build_use_case(
     business_search: Any,
     evidence_lookup: Any = None,
 ) -> RetrieveSubjectsUseCase:
-    """``RetrieveSubjectsUseCase`` 的夹具：网关替身 + 每个 mode 的检索函数。"""
     gateway = _StubGateway(
         authority_lookup=authority_lookup,
         business_search=business_search,

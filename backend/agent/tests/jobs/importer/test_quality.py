@@ -5,7 +5,6 @@ import pytest
 from jobs.importer.quality import build_quality_report
 from tests.jobs._sql_stub import StubResult, StubSession
 
-
 SUBJECT_ROWS = [
     {"id": 1, "type": 2, "nsfw": 0, "image": None, "image_source_url": None,
      "image_storage_status": None, "eps": None, "source_fetched_at": None, "import_status": 1},
@@ -13,9 +12,7 @@ SUBJECT_ROWS = [
      "image_storage_status": None, "eps": None, "source_fetched_at": None, "import_status": 1},
 ]
 
-
 def _Db():
-    """质量报告用到的读路径按片段路由；未知 SQL 由 StubSession 直接报错。"""
     return StubSession(
         default=StubResult(rowcount=1),
         responses={
@@ -30,26 +27,20 @@ def _Db():
         },
     )
 
-
 class _Minio:
     def list_objects(self):
         return []
 
-
 class _SampleOnlyIndex:
     def content_hashes(self, _index_version):
-        # 模拟 Redis VRANGE 的有界采样：两个向量之一即可作为哈希证据，
-        # 但不得用于界定目录覆盖率。
         return {1: "hash-1"}
 
     def cardinality(self, _index_version):
         return 2
 
-
 class _NoCardinalityIndex:
     def content_hashes(self, _index_version):
         return {1: "hash-1"}
-
 
 def _build(redis_index):
     return build_quality_report(
@@ -59,7 +50,6 @@ def _build(redis_index):
         index_version="v1",
         redis_index=redis_index,
     )
-
 
 def test_quality_coverage_uses_vector_cardinality_not_bounded_hash_sample():
     report = _build(_SampleOnlyIndex())
@@ -72,7 +62,6 @@ def test_quality_coverage_uses_vector_cardinality_not_bounded_hash_sample():
     )
     assert report.as_dict()["coverageCatalogCount"] == 2
     assert report.as_dict()["vectorCardinality"] == 2
-
 
 def test_quality_fails_closed_when_vector_cardinality_is_unavailable():
     with pytest.raises(RuntimeError, match="cardinality"):

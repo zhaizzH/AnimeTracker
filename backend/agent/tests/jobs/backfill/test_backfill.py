@@ -1,7 +1,5 @@
-"""ENTITY_DETAIL 任务 repository 与 backfill worker 单元测试。"""
 
 from __future__ import annotations
-
 
 import pytest
 
@@ -13,13 +11,7 @@ from jobs.backfill.repository import (
 )
 from tests.jobs._sql_stub import StubResult, StubSession
 
-
 def _Session(*, claim_rows=None, report_rows=None, failure_rows=None, stale_rows=None):
-    """按 SQL 片段路由；未配置的语句按写语句处理（rowcount=1）。
-
-    读路径用更具体的片段先匹配，避免 `mark_failed` 里的 `last_error_code=:code`
-    被误判成报告查询。
-    """
     claimed = list(claim_rows or [])
     return StubSession(
         default=StubResult(rowcount=1),
@@ -33,7 +25,6 @@ def _Session(*, claim_rows=None, report_rows=None, failure_rows=None, stale_rows
         },
     )
 
-
 class TestComputeSourceHash:
     def test_deterministic(self):
         data = {"name": "Test", "id": 1}
@@ -44,7 +35,6 @@ class TestComputeSourceHash:
 
     def test_key_order_independent(self):
         assert compute_source_hash({"b": 2, "a": 1}) == compute_source_hash({"a": 1, "b": 2})
-
 
 class TestEntityDetailJobRepository:
     def test_enqueue_inserts(self):
@@ -78,12 +68,6 @@ class TestEntityDetailJobRepository:
         assert jobs == []
 
     def test_claim_predicate_keeps_null_next_retry_at_claimable(self):
-        """ENTITY_DETAIL 必须放行 `next_retry_at IS NULL`。
-
-        `resume()` 用 `next_retry_at=NULL` 表示「解除暂停、立即可领」（`pause()` 写远期
-        时间）。若照 RAG_INDEX / SEARCH_INDEX 的写法去掉 `IS NULL`，被 resume 清成 NULL
-        的行将永远无法再被认领。不要把这三种 type 的谓词「统一」掉。
-        """
         session = _Session(claim_rows=[])
         EntityDetailJobRepository(session).claim_batch(5)
         claim_sql, claim_params = next(
@@ -102,17 +86,14 @@ class TestEntityDetailJobRepository:
         session = _Session()
         repo = EntityDetailJobRepository(session)
         repo.mark_completed(1, source_hash="abc123")
-        # 应当有 UPDATE job 和 UPDATE person 两条 SQL
         update_calls = [c for c in session.calls if "UPDATE" in c[0]]
         assert len(update_calls) >= 1
         assert any("COMPLETED" in c[0] for c in update_calls)
 
     def test_mark_failed_sets_retry(self):
         session = _Session()
-        # 模拟 attempts < max_attempts
         session._claim_rows = []
         repo = EntityDetailJobRepository(session)
-        # 需要 mock SELECT attempts 返回
         repo.mark_failed(1, error_code="HTTPError", error_message="404 Not Found")
         update_calls = [c for c in session.calls if "UPDATE" in c[0]]
         assert len(update_calls) >= 1
@@ -165,9 +146,7 @@ class TestEntityDetailJobRepository:
         repo.save_checkpoint(1, {"offset": 50})
         assert any("checkpoint_json" in c[0] for c in session.calls)
 
-
 class TestBackfillWorkerIntegration:
-    """Worker 逻辑的集成测试（mock client + mock session）。"""
 
     def test_worker_processes_character_job_with_quoted_table(self):
         from unittest.mock import MagicMock

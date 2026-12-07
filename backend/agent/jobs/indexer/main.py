@@ -37,9 +37,7 @@ from jobs.indexer.report import build_capacity_report, physical_available_memory
 from jobs.indexer.repository import IndexJob, IndexJobRepository, IndexSubject, RUNNING_LEASE_SECONDS
 from jobs.indexer.search_repository import ClaimedJob, SearchIndexJobRepositoryImpl
 
-
 LEASE_HEARTBEAT_SECONDS = min(60, RUNNING_LEASE_SECONDS // 3)
-
 
 @dataclass(frozen=True)
 class IndexBatchResult:
@@ -51,7 +49,6 @@ class IndexBatchResult:
     input_characters: int
     durations_ms: tuple[float, ...] = ()
 
-
 def run_search_batch(
     *,
     limit: int,
@@ -62,12 +59,6 @@ def run_search_batch(
     embedding_client: Any,
     redis_index: RedisEntityIndex,
 ) -> IndexBatchResult:
-    """消费通用 SEARCH_INDEX 任务，并保留旧 Subject 队列的独立生命周期。
-
-    ``job`` 表中 ``type='SEARCH_INDEX'`` 的 Subject 任务写入通用实体索引；
-    ``type='RAG_INDEX'`` 仍由 :func:`run_batch` 写入在线 Subject alias。两条队列
-    不共享状态，避免新索引失败时误标记旧任务完成。
-    """
     remaining = min(max(limit, 0), 10)
     if remaining == 0:
         return IndexBatchResult(0, 0, 0, 0, 0, 0)
@@ -75,7 +66,6 @@ def run_search_batch(
     claimed = indexed = retried = failed = api_calls = input_characters = 0
     durations: list[float] = []
 
-    # Tombstone 不需要 embedding，优先处理以避免失效实体长期留在 shadow index。
     try:
         tombstones = repository.tombstone_batch(index_version, remaining)
     except Exception as exc:
@@ -146,8 +136,6 @@ def run_search_batch(
                     failed += 1
             continue
 
-        # 绝不把实时 profile 写在旧 hash 下；enqueue 会将当前 claimed job
-        # 原子重置为新 hash 的 pending 任务，下一轮再重新生成 embedding。
         if profile.content_hash != job.content_hash:
             try:
                 repository.enqueue(
@@ -234,17 +222,14 @@ def run_search_batch(
         claimed, indexed, retried, failed, api_calls, input_characters, tuple(durations)
     )
 
-
 class _MissingEntity(Exception):
-    """任务仍存在但事实实体已经被标记为 inactive 或删除。"""
-
+    pass
 
 def _search_batch_error(
     repository: SearchIndexJobRepositoryImpl,
     jobs: tuple[ClaimedJob, ...],
     error: Exception,
 ) -> IndexBatchResult:
-    """把批级错误转换为可观测的失败结果，不伪造已认领数量。"""
     failed = 0
     retried = 0
     for job in jobs:
@@ -253,14 +238,11 @@ def _search_batch_error(
                 retried += 1
             else:
                 failed += 1
-    # claim 本身失败时没有 job 可标记，返回非零 failed 供 CLI/报告 fail closed。
     if not jobs:
         failed = 1
     return IndexBatchResult(len(jobs), 0, retried, failed, 0, 0)
 
-
 def _merge_result(left: IndexBatchResult, right: IndexBatchResult) -> IndexBatchResult:
-    """合并 tombstone 与普通任务阶段的批次统计。"""
     return IndexBatchResult(
         claimed=left.claimed + right.claimed,
         indexed=left.indexed + right.indexed,
@@ -270,7 +252,6 @@ def _merge_result(left: IndexBatchResult, right: IndexBatchResult) -> IndexBatch
         input_characters=left.input_characters + right.input_characters,
         durations_ms=left.durations_ms + right.durations_ms,
     )
-
 
 def _mark_search_failure(
     repository: SearchIndexJobRepositoryImpl,
@@ -285,9 +266,7 @@ def _mark_search_failure(
         claimed_at=job.claimed_at,
     )
 
-
 def _search_failure_code(error: Exception) -> str:
-    """返回稳定的 search index 错误码，并保留各基础设施的故障语义。"""
     if isinstance(error, EmbeddingRateLimited):
         return "EMBEDDING_RATE_LIMITED"
     if isinstance(error, EmbeddingUnavailable):
@@ -296,17 +275,14 @@ def _search_failure_code(error: Exception) -> str:
         return "REDIS_UNAVAILABLE"
     return type(error).__name__[:64]
 
-
 def _is_missing_entity(error: Exception) -> bool:
     return isinstance(error, (_MissingEntity, NoResultFound))
-
 
 def _is_retryable(error: Exception) -> bool:
     if isinstance(error, (EmbeddingRateLimited, EmbeddingUnavailable, RedisConnectionError, RedisTimeoutError, ConnectionError, OSError)):
         return True
     message = str(error).lower()
     return any(token in message for token in ("unavailable", "timeout", "temporarily", "rate limit"))
-
 
 def _load_search_document(
     job: ClaimedJob,
@@ -453,7 +429,6 @@ def _load_search_document(
         return profile, document
     raise ValueError(f"不支持的实体类型: {job.entity_kind}")
 
-
 def run_batch(
     *,
     limit: int,
@@ -462,7 +437,6 @@ def run_batch(
     embedding_client: Any,
     redis_index: RedisSubjectIndex,
 ) -> IndexBatchResult:
-    """每批至多 10 条；仅在 Redis 写入成功后确认 MySQL 的 COMPLETED。"""
     jobs = repository.claim_batch(index_version, min(limit, 10))
     if not jobs:
         return IndexBatchResult(0, 0, 0, 0, 0, 0)
@@ -553,7 +527,6 @@ def run_batch(
             indexed += 1
     return IndexBatchResult(len(jobs), indexed, retried, failed, 1, sum(map(len, texts)), (elapsed_ms,))
 
-
 def _profile(subject: IndexSubject, job: IndexJob) -> SubjectProfile:
     built = build_subject_profile(
         SubjectProfileSource(
@@ -569,7 +542,6 @@ def _profile(subject: IndexSubject, job: IndexJob) -> SubjectProfile:
         1024,
     )
     return SubjectProfile(text=built.text, content_hash=job.content_hash, schema_version=built.schema_version)
-
 
 def _document(subject: IndexSubject, job: IndexJob, profile: SubjectProfile, vector: list[float]) -> SubjectIndexDocument:
     return SubjectIndexDocument(
@@ -592,7 +564,6 @@ def _document(subject: IndexSubject, job: IndexJob, profile: SubjectProfile, vec
         type=subject.type,
         nsfw=subject.nsfw,
     )
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="RAG 索引器")
@@ -681,9 +652,7 @@ def main(argv: list[str] | None = None) -> int:
             indexVersion=args.index_version,
             embeddingContract=_embedding_contract(),
         )
-    # 可重试任务仍返回成功；终态失败或批级错误必须让调度器感知并 fail closed。
     return 1 if total.failed else 0
-
 
 def _combine(batches: list[IndexBatchResult]) -> IndexBatchResult:
     return IndexBatchResult(
@@ -696,19 +665,13 @@ def _combine(batches: list[IndexBatchResult]) -> IndexBatchResult:
         durations_ms=tuple(duration for item in batches for duration in item.durations_ms),
     )
 
-
 def _embedding_contract() -> dict[str, Any]:
-    """返回显式的发布级 Subject 向量契约。"""
     return {
         "provider": "dashscope",
         "model": os.getenv("RAG_EMBEDDING_MODEL", "text-embedding-v4"),
         "dimensions": int(os.getenv("RAG_EMBEDDING_DIM", "1024")),
-        # 业务侧词法检索会把 release.profile_version JOIN 到 SUBJECT 投影。
-        # 实体专属档案仍属于投影元数据；
-        # 发布级契约必须显式配置。
         "profileVersion": os.getenv("RAG_PROFILE_VERSION", "subject-profile-v1"),
     }
-
 
 def _percentile(values: tuple[float, ...], percentile: int) -> float | None:
     if not values:
@@ -717,13 +680,10 @@ def _percentile(values: tuple[float, ...], percentile: int) -> float | None:
         return values[0]
     return quantiles(values, n=100, method="inclusive")[percentile - 1]
 
-
 def _is_unavailable(error: Exception) -> bool:
     return isinstance(error, (ConnectionError, RedisConnectionError, RedisTimeoutError, OSError)) or "unavailable" in str(error).lower()
 
-
 class _LeaseHeartbeat:
-    """使用独立 Session 周期续租，避免长 embedding 调用误触发崩溃回收。"""
 
     def __init__(
         self,
@@ -754,7 +714,6 @@ class _LeaseHeartbeat:
             self._thread.join(timeout=self._stop_timeout_seconds)
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
-                # 有不可中断的数据库调用时，主线程放弃最终状态写回；后台恢复后也会看到 stop。
                 self._lost_job_ids.update(job.id for job in self._jobs)
             return list(self._jobs), set(self._lost_job_ids)
 
@@ -779,7 +738,6 @@ class _LeaseHeartbeat:
                         self._lost_job_ids.add(job.id)
                     else:
                         self._jobs[position] = replace(job, lease_updated_at=renewed)
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

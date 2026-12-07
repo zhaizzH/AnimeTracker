@@ -1,9 +1,3 @@
-"""将明确的中文条件收敛到受控 ``RetrievalQuery`` 字段。
-
-该模块不是通用 NLP 解析器：只接受带明确标记的年份、季度、播出状态、评分
-和评分人数表达式。无法确定的内容保留在原始语义查询中，交给现有词法/语义
-召回；任何推断都不能绕过 RetrievalQuery 的 Pydantic 边界。
-"""
 
 from __future__ import annotations
 
@@ -11,7 +5,6 @@ import re
 
 from app.rag.schemas import RetrievalQuery
 from app.rag.seasons import SEASON_QUARTERS
-
 
 _YEAR = r"(?:18|19|20|21|22)\d{2}"
 _YEAR_RANGE = re.compile(rf"(?<!\d)(?P<start>{_YEAR})\s*(?:年)?\s*(?:到|至|[-~])\s*(?P<end>{_YEAR})(?:年)?")
@@ -32,8 +25,6 @@ _SEASON_WORD_MARKERS = {
     "winter": ("冬季", "冬番"),
 }
 _CN_ORDINALS = {1: "一", 2: "二", 3: "三", 4: "四"}
-# “第N季度/几季度/QN”按日历第 N 季度理解，与 SEASON_QUARTERS 的动漫季约定一致
-# （Q1=1-3月=winter … Q4=10-12月=autumn）；序数标记从词表派生，不手写数字映射。
 _QUARTERS = tuple(
     (
         season,
@@ -48,9 +39,7 @@ _AIR_STATUS = (
     ("FINISHED", ("已完结", "完结", "播完")),
 )
 
-
 def plan_retrieval_query(query: RetrievalQuery) -> RetrievalQuery:
-    """只把明确的文本条件补到结构化字段，显式字段永远优先。"""
 
     text = query.semantic_query
     if not text:

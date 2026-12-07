@@ -4,19 +4,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints, model_validator
 
-
 SafeTerm = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=48, pattern=r"^[^\x00-\x1f]+$"),
 ]
 
-# 实体 ID 来自面向模型的工具，因此在边界处直接拒绝可强转的值
-# （如 ``"12"``、``true``），而不是传给下游网关。
 PositiveEntityId = Annotated[StrictInt, Field(gt=0)]
 
-
 class SubjectProfileSource(BaseModel):
-    """构建向量档案所需的条目资料；动态字段仅供调用方携带。"""
 
     model_config = ConfigDict(frozen=True)
 
@@ -32,9 +27,7 @@ class SubjectProfileSource(BaseModel):
     air_weekday: int | None = None
     eps: int | None = None
 
-
 class SubjectProfile(BaseModel):
-    """可嵌入的稳定档案及其内容版本。"""
 
     model_config = ConfigDict(frozen=True)
 
@@ -42,9 +35,7 @@ class SubjectProfile(BaseModel):
     content_hash: str = Field(min_length=64, max_length=64)
     schema_version: str
 
-
 class RetrievalQuery(BaseModel):
-    """仅允许受控字段组成检索请求，不能携带底层存储表达式。"""
 
     model_config = ConfigDict(extra="forbid")
 

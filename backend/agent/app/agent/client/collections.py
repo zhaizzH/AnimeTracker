@@ -9,10 +9,7 @@ from app.agent.ports import BusinessGateway
 from app.agent.client.actions.collection_state import require_user as _require_user
 from app.chat.user import UserInfo
 
-
-# 收藏类型映射（与后端 /api/client/collections 返回的 type 数字一致）
 _TYPE_LABELS = {0: "全部", 1: "想看", 2: "看过", 3: "在看", 4: "搁置", 5: "抛弃"}
-
 
 def _compact(item: dict) -> dict:
     sub = item.get("subject") or {}
@@ -26,7 +23,6 @@ def _compact(item: dict) -> dict:
         "collection_type_label": _TYPE_LABELS.get(item.get("type"), "未知"),
     }
 
-
 def build_collection_read_tools(business: BusinessGateway):
     @tool
     @tool_call_status(display_name="查看我的追番列表", retryable_read=True)
@@ -39,7 +35,6 @@ def build_collection_read_tools(business: BusinessGateway):
         params = {"page": page, "size": size}
         if type:
             params["type"] = type
-        # 凭据在边界处绑定一次；下面的调用不再逐传 token。
         api = business.for_user(user.token)
         return result_payload(api.request("GET", "/api/client/collections", params=params))
 

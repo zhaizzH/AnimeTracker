@@ -1,10 +1,3 @@
-"""用于切换带版本 RAG 索引的失败即闭合门禁。
-
-本门禁刻意把报告视为不可信输入。它不导入离线评估包：
-报告可能由临时的 eval checkout 生成，并在上线后删除，
-而不会让本模块产生依赖。默认 CLI 模式只读取报告。
-激活委托给 MySQL 的 ``search_index_release`` 存储；本模块绝不修改 Redis。
-"""
 
 from __future__ import annotations
 
@@ -16,7 +9,6 @@ import os
 from pathlib import Path
 from typing import Any, Mapping
 
-
 INDEX_COVERAGE_MIN = 0.995
 MRR10_MIN = 0.90
 RECALL20_MIN = 0.85
@@ -26,15 +18,8 @@ HYDRATED_P95_MAX_MS = 500.0
 MEMORY_UTILIZATION_MAX = 0.60
 REPORT_NAMES = ("quality", "capacity", "eval", "latency", "human")
 
-
 @dataclass(frozen=True)
 class GateInputs:
-    """:func:`evaluate_gate` 消费的归一化证据。
-
-    ``None`` 表示对应证据不存在。把缺失值与零区分开很重要：
-    缺失的报告不得因指标为零而意外通过。报告加载器会填充每个字段，
-    而测试与调用方可以直接构造该值。
-    """
 
     index_version: str | None = None
     coverage: float | None = None
@@ -61,7 +46,6 @@ class GateInputs:
     report_errors: tuple[str, ...] = ()
     report_summaries: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
-
 @dataclass(frozen=True)
 class GateDecision:
     allowed: bool
@@ -75,9 +59,7 @@ class GateDecision:
             "checks": dict(self.checks),
         }
 
-
 def evaluate_gate(inputs: GateInputs) -> GateDecision:
-    """评估所有上线要求；任何缺失/无效值都会导致拒绝。"""
 
     checks: dict[str, bool] = {}
     reasons: list[str] = list(inputs.report_errors)
@@ -130,18 +112,10 @@ def evaluate_gate(inputs: GateInputs) -> GateDecision:
     require("human_severe_errors", inputs.human_severe_errors == 0, "人工审核发现严重错误")
     require("human_check_count", inputs.human_check_count is not None and inputs.human_check_count >= 20, "人工检查数量缺失或低于 20")
 
-    # 保持报告顺序，同时避免同一失败要求产生重复消息。
     unique_reasons = tuple(dict.fromkeys(reasons))
     return GateDecision(not unique_reasons, unique_reasons, checks)
 
-
 def load_gate_inputs(report_dir: str | Path, index_version: str) -> GateInputs:
-    """从 ``report_dir`` 加载五份上线报告。
-
-    报告必须是显式的 JSON 文件。文件缺失、JSON 格式错误、
-    版本缺失以及必需证据缺失都会体现在返回值中，
-    并因此通过 :func:`evaluate_gate` 失败即闭合。
-    """
 
     directory = Path(report_dir)
     payloads: dict[str, Mapping[str, Any]] = {}
@@ -229,19 +203,14 @@ def load_gate_inputs(report_dir: str | Path, index_version: str) -> GateInputs:
         report_summaries=summaries,
     )
 
-
-# 为沿用计划报告术语的调用方保留的向后兼容名称。
 read_gate_reports = load_gate_inputs
 
-
 def activate_release(release_store: Any, index_version: str) -> None:
-    """通过 MySQL 发布契约激活已通过门禁的版本。"""
     _validate_name(index_version, "index version")
     activate = getattr(release_store, "activate", None)
     if not callable(activate):
         raise TypeError("release_store 必须提供 activate(index_version)")
     activate(index_version)
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="检查并可选地激活 RAG 索引门禁")
@@ -267,8 +236,6 @@ def main(argv: list[str] | None = None) -> int:
         print("activation=SKIPPED")
         return 0
 
-    # 保持激活摘要可见；发布变更需要应用提供 MySQL 存储，
-    # 刻意不做隐式的 CLI I/O。
     print(f"old_index=unchanged new_index=rag:vectors:SUBJECT:{args.index_version}")
     for name in REPORT_NAMES:
         print(f"report={name} present={name in inputs.report_summaries}")
@@ -292,7 +259,6 @@ def main(argv: list[str] | None = None) -> int:
     print("activation=PASS")
     return 0
 
-
 def _report_path(directory: Path, name: str, version: str) -> Path | None:
     candidates = (
         directory / f"{name}.json",
@@ -302,34 +268,26 @@ def _report_path(directory: Path, name: str, version: str) -> Path | None:
     )
     return next((path for path in candidates if path.is_file()), None)
 
-
 def _valid_version(value: str | None) -> bool:
     return bool(value and value.strip() and ":" not in value and all(char.isalnum() or char in "._-" for char in value))
-
 
 def _all_versions_match(versions: Mapping[str, str], expected: str | None) -> bool:
     return _valid_version(expected) and len(versions) == len(REPORT_NAMES) and all(value == expected for value in versions.values())
 
-
 def _finite(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
-
 
 def _at_least(value: float | None, threshold: float) -> bool:
     return _finite(value) and float(value) >= threshold
 
-
 def _strictly_below(value: float | None, threshold: float) -> bool:
     return _finite(value) and float(value) < threshold
-
 
 def _at_most(value: float | None, threshold: float) -> bool:
     return _finite(value) and float(value) <= threshold
 
-
 def _mapping(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
-
 
 def _text(payload: Mapping[str, Any], *keys: str) -> str | None:
     for key in keys:
@@ -338,7 +296,6 @@ def _text(payload: Mapping[str, Any], *keys: str) -> str | None:
             return value.strip()
     return None
 
-
 def _number(payload: Mapping[str, Any], *keys: str) -> float | None:
     for key in keys:
         value = payload.get(key)
@@ -346,16 +303,13 @@ def _number(payload: Mapping[str, Any], *keys: str) -> float | None:
             return float(value)
     return None
 
-
 def _first_number(first: Mapping[str, Any], second: Mapping[str, Any], *keys: str) -> float | None:
     value = _number(first, *keys)
     return value if value is not None else _number(second, *keys)
 
-
 def _integer(payload: Mapping[str, Any], *keys: str) -> int | None:
     value = _number(payload, *keys)
     return int(value) if value is not None and value.is_integer() else None
-
 
 def _content_hash_match(payload: Mapping[str, Any]) -> tuple[bool | None, str | None]:
     samples = payload.get("contentHashSamples", payload.get("content_hash_samples"))
@@ -382,14 +336,12 @@ def _content_hash_match(payload: Mapping[str, Any]) -> tuple[bool | None, str | 
         match = False
     return match, None if match else "content_hash 样本不匹配"
 
-
 def _nonempty(value: object) -> bool:
     if value is None:
         return False
     if isinstance(value, str):
         return bool(value.strip())
     return bool(value)
-
 
 def _contract_match(*payloads: Mapping[str, Any]) -> tuple[bool | None, str | None]:
     contracts: list[dict[str, Any]] = []
@@ -413,7 +365,6 @@ def _contract_match(*payloads: Mapping[str, Any]) -> tuple[bool | None, str | No
         return False, "向量契约不匹配"
     return True, None
 
-
 def _normalize_contract(payload: Mapping[str, Any]) -> dict[str, Any] | None:
     aliases = {
         "provider": ("provider", "embeddingProvider", "embedding_provider"),
@@ -424,10 +375,6 @@ def _normalize_contract(payload: Mapping[str, Any]) -> dict[str, Any] | None:
     values: dict[str, Any] = {}
     for name, keys in aliases.items():
         value = next((payload[key] for key in keys if key in payload), None)
-        # 一次发布可能包含实体专属的投影档案（如 SUBJECT 与 PERSON），
-        # 而门禁使用的向量契约必须显式且由五份报告共享。
-        # 提供发布级契约时优先使用；旧报告继续使用其
-        # embeddingContract.profileVersion 值。
         if name == "profileVersion":
             release_profile = next(
                 (payload[key] for key in ("releaseProfileVersion", "release_profile_version") if key in payload),
@@ -453,7 +400,6 @@ def _normalize_contract(payload: Mapping[str, Any]) -> dict[str, Any] | None:
         values[name] = value if name == "dimensions" else str(value).strip()
     return values
 
-
 def _human_values(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     checks = payload.get("checks")
     if not isinstance(checks, list):
@@ -466,11 +412,9 @@ def _human_values(payload: Mapping[str, Any]) -> Mapping[str, Any]:
                 severe += 1
     return {**payload, "severeErrors": severe, "checkCount": len(checks)}
 
-
 def _validate_name(value: str, label: str) -> None:
     if not _valid_version(value):
         raise ValueError(f"{label} 无效")
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

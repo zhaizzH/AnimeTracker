@@ -18,10 +18,7 @@ from app.chat.user import UserInfo
 
 logger = logging.getLogger(__name__)
 
-# D4：等待同会话上一条 run 落库的上限。一次 Redis rpush 远低于此值，
-# 超时即降级继续，避免一次抖动卡死整个会话。
 PERSIST_WAIT_SECONDS = 5.0
-
 
 @dataclass
 class _Prepared:
@@ -29,17 +26,13 @@ class _Prepared:
     on_answer_completed: Any
     on_pending_action: Any
 
-
 class ChatService:
-    """编排 store + graph + 内部事件流,负责历史加载、落库回调和初始 state。"""
 
     def __init__(self, store: ChatStore, graph, settings, runs: ChatRunManager | None = None):
         self.store = store
         self.graph = graph
         self.settings = settings
         self.runs = runs if runs is not None else ChatRunManager(store=store)
-
-    # ------------------------------------------------------------------ run 化
 
     async def start_run(
         self,
@@ -49,12 +42,7 @@ class ChatService:
         role: str,
         token: str = "",
     ) -> ChatRun:
-        """启动一条后台 run 并立即返回；SSE 响应只是它的订阅者。
-
-        D4：落 user 消息前先等同会话上一条 run 落库完成，保证消息顺序；超时降级。
-        """
         await self._await_previous_persist(session_id)
-        # 建立请求级上下文(不覆盖已有 traceId): session/user 只记录匿名哈希
         set_trace_context(get_trace_id(), session_id=session_id, user_id=str(user_id))
         prepared = await self._prepare(
             session_id=session_id,
@@ -71,7 +59,6 @@ class ChatService:
             on_pending_action=prepared.on_pending_action,
         )
     async def _await_previous_persist(self, session_id: str) -> None:
-        """等待同会话上一条 run 的落库完成（D4），超时或失败降级继续。"""
         previous = self.runs.latest_for_session(session_id)
         if previous is None or previous.persist_future is None:
             return
@@ -98,7 +85,6 @@ class ChatService:
         role: str,
         token: str = "",
     ) -> AsyncIterator[AgentEvent]:
-        """向后兼容的薄壳：启动 run 并订阅它。"""
         run = await self.start_run(
             session_id=session_id,
             content=content,
@@ -108,8 +94,6 @@ class ChatService:
         )
         async for event in self.runs.subscribe(run.run_id):
             yield event
-
-    # ------------------------------------------------------------------ 准备
 
     async def _prepare(
         self,
@@ -123,7 +107,6 @@ class ChatService:
         await self.store.save_message(session_id, "user", content)
         history = await self.store.get_messages(session_id)
 
-        # 模型可见视图必须过双硬上限；存储保持全量（design D1）。
         window = apply_history_window(
             history,
             max_messages=self.settings.agent_history_max_messages,
@@ -164,9 +147,7 @@ class ChatService:
                 "pending_action": pending_action,
                 "pending_preview_id": getattr(pending_action, "preview_id", None),
                 "write_confirmed": False,
-                # 路由来源：gateway_router 写入，只用于日志（见 app/agent/routing.py）
                 "route_source": None,
-                # 显式初始化，避免上一轮导航意图残留
                 "navigation_intent": None,
             }
             return state

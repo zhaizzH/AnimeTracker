@@ -1,4 +1,3 @@
-"""Subject endpoint relation 摘要的规范化契约。"""
 
 from datetime import datetime
 
@@ -10,12 +9,9 @@ from jobs.importer.normalize import normalize_subject
 from jobs.importer.repository import ImportRepository
 from tests.jobs._sql_stub import StubResult, StubSession
 
-
 def _recording_repo():
-    """用例只关心写入了什么，不读返回值；写语句给 rowcount=1。"""
     session = StubSession(default=StubResult(rowcount=1))
     return ImportRepository(session), session
-
 
 def _subject():
     return {
@@ -27,7 +23,6 @@ def _subject():
         "meta_tags": [],
         "infobox": [],
     }
-
 
 def test_normalize_keeps_all_person_roles_and_source_type():
     result = normalize_subject(
@@ -47,7 +42,6 @@ def test_normalize_keeps_all_person_roles_and_source_type():
         (10, "PERSON"),
         (11, "COMPANY"),
     ]
-
 
 def test_normalize_keeps_character_actor_summary_and_deduplicates_ids():
     result = normalize_subject(
@@ -73,7 +67,6 @@ def test_normalize_keeps_character_actor_summary_and_deduplicates_ids():
     assert len(result.characters) == 1
     assert result.characters[0].relation == "MAIN"
     assert [(actor.bangumi_id, actor.name) for actor in result.characters[0].actors] == [(30, "Actor")]
-
 
 def test_repository_writes_normalized_credit_and_character_edges():
     result = normalize_subject(
@@ -101,7 +94,6 @@ def test_repository_writes_normalized_credit_and_character_edges():
     assert inserts[0]["role"] == "导演"
     assert inserts[0]["relation"] == "MAIN"
 
-
 def test_summary_validation_rejects_incomplete_relation_fields():
     with pytest.raises(ValueError, match="persons 响应"):
         _validate_summary_items([{"id": 10, "name": "Director"}], "persons")
@@ -109,13 +101,11 @@ def test_summary_validation_rejects_incomplete_relation_fields():
     with pytest.raises(ValueError, match="characters 响应"):
         _validate_summary_items([{"id": 20, "name": "Hero", "actors": []}], "characters")
 
-
 def test_summary_validation_accepts_documented_bare_related_person():
     _validate_summary_items(
         [{"id": 10, "name": "Director", "type": 1, "relation": "导演"}],
         "persons",
     )
-
 
 def test_episode_pagination_rejects_short_success_response():
     client = BangumiClient(base_url="http://example.invalid")
@@ -124,7 +114,6 @@ def test_episode_pagination_rejects_short_success_response():
 
     with pytest.raises(ValueError, match="total 前结束"):
         client.get_all_episodes(1)
-
 
 def test_detail_enqueue_does_not_reset_claimed_or_running_job():
     repo, session = _recording_repo()

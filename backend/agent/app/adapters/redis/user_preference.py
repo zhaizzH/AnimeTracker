@@ -10,14 +10,11 @@ from app.agent.ports import BusinessGateway
 from app.rag.user_profile import CollectionItem, UserPreference, build_preference, collection_version
 from app.rag.user_profile import _float32_vector
 
-
 _CACHE_TTL_SECONDS = 24 * 60 * 60
 _VECTOR_DIMENSIONS = 1024
 _VECTOR_BYTES = _VECTOR_DIMENSIONS * 4
 
-
 class RedisUserPreferenceProvider:
-    """只缓存可重建的短期用户向量，不保存个人资料或原始收藏。"""
 
     def __init__(
         self,
@@ -107,7 +104,6 @@ class RedisUserPreferenceProvider:
             collection_version=version,
         )
 
-
 def _collection_items(response: Any) -> list[CollectionItem]:
     rows = response.get("content", response.get("items", [])) if isinstance(response, Mapping) else response
     if not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)):
@@ -123,5 +119,3 @@ def _collection_items(response: Any) -> list[CollectionItem]:
         except (TypeError, ValueError):
             continue
     return items
-
-

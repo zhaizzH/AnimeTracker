@@ -25,10 +25,8 @@ from typing import Any, Iterable
 from dotenv import load_dotenv
 from sqlalchemy import Engine, create_engine, text
 
-
 INDEX_VERSION = os.getenv("RAG_INDEX_VERSION", "v1")
 PROFILE_VERSION = os.getenv("RAG_PROFILE_VERSION", "subject-profile-v1")
-
 
 def _json_value(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
@@ -37,23 +35,19 @@ def _json_value(value: Any) -> Any:
         return list(value)
     return value
 
-
 def _safe_term(value: Any) -> bool:
     return isinstance(value, str) and 0 < len(value.strip()) <= 48 and not any(
         ord(char) < 0x20 for char in value
     )
-
 
 def _id_list(value: str | None) -> list[int]:
     if not value:
         return []
     return [int(item) for item in value.split(",") if item]
 
-
 def _hash_ids(ids: Iterable[int]) -> str:
     canonical = ",".join(str(int(value)) for value in ids)
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
-
 
 def _rank(ids: Iterable[int], subjects: dict[int, dict[str, Any]]) -> list[int]:
     return sorted(
@@ -65,7 +59,6 @@ def _rank(ids: Iterable[int], subjects: dict[int, dict[str, Any]]) -> list[int]:
         ),
     )
 
-
 def _connection() -> Engine:
     load_dotenv(Path(__file__).parents[2] / ".env")
     user = os.getenv("DB_USER", "root")
@@ -75,7 +68,6 @@ def _connection() -> Engine:
     database = os.getenv("DB_NAME", "anime_tracker")
     url = f"mysql+pymysql://{user}:{password}@{host}:{port}/{database}?charset=utf8mb4"
     return create_engine(url)
-
 
 def _subject_query(connection: Any, where: str, params: dict[str, Any]) -> list[int]:
     rows = connection.execute(
@@ -87,7 +79,6 @@ def _subject_query(connection: Any, where: str, params: dict[str, Any]) -> list[
         params,
     ).scalars().all()
     return [int(value) for value in rows]
-
 
 def _sql_case(
     *,
@@ -129,7 +120,6 @@ def _sql_case(
             "profile_version": PROFILE_VERSION,
         },
     }
-
 
 def _title_cases(
     connection: Any,
@@ -193,7 +183,6 @@ def _title_cases(
         )
     return cases
 
-
 def _structured_cases(connection: Any, subjects: dict[int, dict[str, Any]], tags: list[dict[str, Any]], snapshot_id: str, captured_at: str) -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
 
@@ -235,7 +224,6 @@ def _structured_cases(connection: Any, subjects: dict[int, dict[str, Any]], tags
 
     return cases[:35]
 
-
 def _semantic_cases(connection: Any, subjects: dict[int, dict[str, Any]], tags: list[dict[str, Any]], snapshot_id: str, captured_at: str) -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
     for index, row in enumerate(tags[22:32], 1):
@@ -245,7 +233,6 @@ def _semantic_cases(connection: Any, subjects: dict[int, dict[str, Any]], tags: 
             continue
         cases.append(_sql_case(case_id=f"semantic_tag_{index:02d}", category="subjective_semantic", description="由 active 元标签支持的语义检索定义", query={"semantic_query": tag}, result_ids=result_ids, subjects=subjects, snapshot_id=snapshot_id, captured_at=captured_at, sql_template="subject.semantic_tag_evidence.v1", parameters={"tag": tag}, source_tables=["subject", "subject_meta_tag"]))
     return cases[:10]
-
 
 def _entity_cases(connection: Any, subjects: dict[int, dict[str, Any]], credits: list[dict[str, Any]], characters: list[dict[str, Any]], actors: list[dict[str, Any]], snapshot_id: str, captured_at: str) -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
@@ -262,7 +249,6 @@ def _entity_cases(connection: Any, subjects: dict[int, dict[str, Any]], credits:
         result_ids = _id_list(row["ids"])
         cases.append(_sql_case(case_id=f"actor_{index:02d}", category="person_character", description="声优关系回查", query={"actor_ids": [entity_id]}, result_ids=result_ids, subjects=subjects, snapshot_id=snapshot_id, captured_at=captured_at, sql_template="subject.actor.v1", parameters={"person_id": entity_id, "name": name}, source_tables=["subject", "character", "person", "character_actor"]))
     return cases
-
 
 def _relation_cases(connection: Any, subjects: dict[int, dict[str, Any]], relations: list[dict[str, Any]], snapshot_id: str, captured_at: str) -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
@@ -286,7 +272,6 @@ def _relation_cases(connection: Any, subjects: dict[int, dict[str, Any]], relati
         ]
         cases.append(_sql_case(case_id=f"relation_{index:02d}", category="series_relation", description="作品关系双向扩展回查", query={"relation_subject_ids": [input_id]}, result_ids=result_ids, subjects=subjects, snapshot_id=snapshot_id, captured_at=captured_at, sql_template="subject.relation_bidirectional.v1", parameters={"subject_id": input_id, "relation": row["relation"]}, source_tables=["subject", "subject_relation"]))
     return cases
-
 
 def _negation_cases(connection: Any, subjects: dict[int, dict[str, Any]], tags: list[dict[str, Any]], snapshot_id: str, captured_at: str) -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
@@ -313,7 +298,6 @@ def _negation_cases(connection: Any, subjects: dict[int, dict[str, Any]], tags: 
         cases.append(_sql_case(case_id="negation_year_01", category="negation", description="年份结果排除指定作品", query={"year_from": 2026, "year_to": 2026, "exclude_subject_ids": [excluded]}, result_ids=result_ids, subjects=subjects, snapshot_id=snapshot_id, captured_at=captured_at, sql_template="subject.year_exclusion.v1", parameters={"year": 2026, "excluded": excluded}, source_tables=["subject"]))
     return cases[:10]
 
-
 def _degradation_cases(connection: Any, subjects: dict[int, dict[str, Any]], snapshot_id: str, captured_at: str) -> list[dict[str, Any]]:
     first = next(row for row in subjects.values() if _safe_term(row.get("name")))
     first_term = str(first["name"])
@@ -333,7 +317,6 @@ def _degradation_cases(connection: Any, subjects: dict[int, dict[str, Any]], sna
         cases.append(_sql_case(case_id=f"degradation_fallback_{index:02d}", category="degradation", description="存储故障时保留既定降级路径", query=query, result_ids=first_result_ids, subjects=subjects, snapshot_id=snapshot_id, captured_at=captured_at, sql_template="subject.title_exact.v1", parameters={"subject_id": int(row["id"]), "term": first_term}, source_tables=["subject"], hard_filters={"fallback": fallback}))
     cases.append(_sql_case(case_id="degradation_empty_03", category="degradation", description="严格不存在的标签必须返回空结果", query={"meta_tags": ["__no_such_tag_2026__"]}, result_ids=[], subjects=subjects, snapshot_id=snapshot_id, captured_at=captured_at, sql_template="subject.meta_tag_no_match.v1", parameters={"tag": "__no_such_tag_2026__"}, source_tables=["subject", "subject_meta_tag"]))
     return cases
-
 
 def generate_dataset(engine: Engine) -> dict[str, Any]:
     with engine.connect() as connection:
@@ -384,7 +367,6 @@ def generate_dataset(engine: Engine) -> dict[str, Any]:
     }
     return {"metadata": metadata, "cases": cases}
 
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path(__file__).with_name("golden_cases.json"))
@@ -393,7 +375,6 @@ def main() -> int:
     args.output.write_text(json.dumps(dataset, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(dataset["metadata"], ensure_ascii=False, indent=2))
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -7,7 +7,6 @@ from app.admin.ports import PromptRepository
 from app.agent.ports import AgentLlmFactoryPort, AgentRuntimeBudget, BusinessGateway
 from app.rag.use_case import RetrieveSubjectsUseCase
 
-
 @dataclass(frozen=True)
 class AgentDependencies:
     business: BusinessGateway

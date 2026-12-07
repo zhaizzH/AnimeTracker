@@ -3,7 +3,6 @@ from app.agent.dependencies import AgentDependencies
 from app.agent.ports import AgentChatModelSlot
 from app.agent.run import run_domain_agent
 
-
 def build_admin_agent(dependencies: AgentDependencies):
     admin_tools = build_admin_tools(dependencies)
 

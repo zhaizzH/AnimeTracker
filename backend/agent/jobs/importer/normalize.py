@@ -1,15 +1,11 @@
-"""Bangumi 条目响应的稳定规范化模型。"""
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-
 MAIN_CREDIT_ROLES = frozenset({"导演", "系列构成", "脚本", "原作", "动画制作", "制片"})
 ALIAS_INFOBOX_KEYS = frozenset({"别名", "中文名", "英文名"})
 
-
 def infer_weekday(air_date: str | None) -> int | None:
-    """从 YYYY-MM-DD 推出星期（0=周日, 1=周一 … 6=周六）。"""
     if not air_date:
         return None
     try:
@@ -18,18 +14,15 @@ def infer_weekday(air_date: str | None) -> int | None:
     except (ValueError, TypeError):
         return None
 
-
 @dataclass(frozen=True)
 class Alias:
     name: str
     kind: str
 
-
 @dataclass(frozen=True)
 class Tag:
     name: str
     count: int
-
 
 @dataclass(frozen=True)
 class Credit:
@@ -38,10 +31,8 @@ class Credit:
     role: str
     person_type: str = "PERSON"
 
-
 @dataclass(frozen=True)
 class PersonSummary:
-    """嵌在 subject/persons 或 character/actors 响应中的人物载荷。"""
 
     bangumi_id: int
     name: str
@@ -50,10 +41,8 @@ class PersonSummary:
     career: tuple[object, ...] = ()
     image_source_url: str | None = None
 
-
 @dataclass(frozen=True)
 class CharacterSummary:
-    """嵌在 subject/characters 响应中的角色载荷。"""
 
     bangumi_id: int
     name: str
@@ -62,7 +51,6 @@ class CharacterSummary:
     relation: str = "MAIN"
     image_source_url: str | None = None
     actors: tuple[PersonSummary, ...] = ()
-
 
 @dataclass(frozen=True)
 class NormalizedSubject:
@@ -89,13 +77,11 @@ class NormalizedSubject:
     persons: tuple[PersonSummary, ...] = ()
     characters: tuple[CharacterSummary, ...] = ()
 
-
 def normalize_subject(
     raw: dict,
     persons: list[dict],
     characters: list[dict] | None = None,
 ) -> NormalizedSubject | None:
-    """将公开动画的 Bangumi 原始响应规范化；其它条目不进入导入流程。"""
     if raw.get("type") != 2 or raw.get("nsfw"):
         return None
 
@@ -130,7 +116,6 @@ def normalize_subject(
         characters=_character_summaries(characters or []),
     )
 
-
 def _aliases(infobox: list[dict]) -> tuple[Alias, ...]:
     aliases = []
     seen = set()
@@ -144,12 +129,10 @@ def _aliases(infobox: list[dict]) -> tuple[Alias, ...]:
                 aliases.append(Alias(name=value, kind=kind))
     return tuple(aliases)
 
-
 def _split_aliases(value: object) -> tuple[str, ...]:
     if isinstance(value, (list, tuple)):
         return tuple(item for part in value for item in _split_aliases(part))
     return tuple(part.strip() for part in _text(value).split("/") if part.strip())
-
 
 def _meta_tags(tags: list[object]) -> tuple[str, ...]:
     values = []
@@ -161,14 +144,12 @@ def _meta_tags(tags: list[object]) -> tuple[str, ...]:
             values.append(value)
     return tuple(values)
 
-
 def _free_tags(tags: list[dict]) -> tuple[Tag, ...]:
     return tuple(
         Tag(name=name, count=_int(tag.get("count")))
         for tag in tags
         if (name := _text(tag.get("name")))
     )
-
 
 def _credits(persons: list[dict]) -> tuple[Credit, ...]:
     credits = []
@@ -178,18 +159,13 @@ def _credits(persons: list[dict]) -> tuple[Credit, ...]:
         person = entry.get("person") or entry
         person_id = _optional_int(person.get("id"))
         name = _text(person.get("name"))
-        # Bangumi person.type: 1=个人, 2=公司, 3=组合
         raw_type = _int(person.get("type")) or 1
         person_type = "ORGANIZATION" if raw_type in (2, 3) else "PERSON"
-        # subject/persons 接口是权威演职员列表。保留所有非空职务
-        # （而非仅 UI 的六个"主要"职务），否则 製作、音乐、摄影 等职务
-        # 会在可审计或可检索之前就消失。
         key = (person_id, role)
         if person_id is not None and name and role and key not in seen:
             seen.add(key)
             credits.append(Credit(person_id=person_id, name=name, role=role, person_type=person_type))
     return tuple(credits)
-
 
 def _person_summaries(persons: list[dict]) -> tuple[PersonSummary, ...]:
     result: list[PersonSummary] = []
@@ -197,7 +173,6 @@ def _person_summaries(persons: list[dict]) -> tuple[PersonSummary, ...]:
     for entry in persons or []:
         person = entry.get("person") if isinstance(entry, dict) else None
         if not isinstance(person, dict):
-            # 容忍调用方直接传入裸 Person 载荷。
             person = entry if isinstance(entry, dict) else {}
         person_id = _optional_int(person.get("id"))
         name = _text(person.get("name"))
@@ -206,7 +181,6 @@ def _person_summaries(persons: list[dict]) -> tuple[PersonSummary, ...]:
         seen.add(person_id)
         result.append(_normalize_person(person))
     return tuple(result)
-
 
 def _normalize_person(person: dict) -> PersonSummary:
     raw_type = _int(person.get("type"))
@@ -227,7 +201,6 @@ def _normalize_person(person: dict) -> PersonSummary:
         career=career_value,
         image_source_url=_optional_text(images.get("large")),
     )
-
 
 def _character_summaries(characters: list[dict]) -> tuple[CharacterSummary, ...]:
     result: list[CharacterSummary] = []
@@ -267,7 +240,6 @@ def _character_summaries(characters: list[dict]) -> tuple[CharacterSummary, ...]
         )
     return tuple(result)
 
-
 def _normalize_character_relation(value: object) -> str:
     raw = _text(value)
     normalized = {
@@ -279,22 +251,16 @@ def _normalize_character_relation(value: object) -> str:
         "客串": "GUEST",
         "GUEST": "GUEST",
     }.get(raw, raw)
-    # 为便于审计保留未知的上游关系标签，同时遵守 schema 列长度限制。
-    # 空标签用安全默认值表示。
     return (normalized or "MAIN")[:32]
-
 
 def _counts(raw: dict) -> dict[str, int]:
     return {str(key): _int(value) for key, value in raw.items()}
 
-
 def _text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
-
 def _optional_text(value: object) -> str | None:
     return _text(value) or None
-
 
 def _int(value: object) -> int:
     try:
@@ -302,10 +268,8 @@ def _int(value: object) -> int:
     except (TypeError, ValueError):
         return 0
 
-
 def _optional_int(value: object) -> int | None:
     return _int(value) if value is not None else None
-
 
 def _optional_float(value: object) -> float | None:
     try:

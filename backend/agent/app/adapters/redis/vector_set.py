@@ -1,9 +1,3 @@
-"""RAG 索引使用的 Redis 8 Vector Set 原语。
-
-本适配器刻意不含任何 RediSearch 命令。Vector Set 通过 key 做版本隔离，
-其成员只携带公开、非私密元数据。MySQL 的 ``search_index_release``
-仍是发布指针；本模块绝不创建别名，也不决定哪个版本处于活动状态。
-"""
 
 from __future__ import annotations
 
@@ -17,28 +11,17 @@ from app.adapters.redis.command_info import command_info_present
 from app.adapters.redis.subject_index import vector_bytes
 from app.entities.enums import EntityKind
 
-
 VECTOR_SET_PREFIX = "rag:vectors:"
 _VERSION_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 _MAX_MEMBER_LENGTH = 128
 
-
 class VectorSetUnavailable(RuntimeError):
-    """连接的 Redis 未提供 Vector Set 命令时抛出。"""
-
+    pass
 
 def probe_vector_set_commands(
     redis_client: Any,
     commands: Sequence[str] = ("VADD", "VSIM", "VREM"),
 ) -> None:
-    """在不指定索引版本的情况下探测 Vector Set 命令可用性。
-
-    与 :meth:`RedisVectorSet.ensure_version` 不同，此入口不调用
-    ``validate_version``：健康检查无法得知活动的 ``index_version``
-    （线上版本由业务侧词法响应按请求决定）。
-    它不创建 key、不写数据，因此幂等，可安全用于诊断接口。
-    命令缺失时抛出 ``VectorSetUnavailable``。
-    """
     for command in commands:
         try:
             info = redis_client.execute_command("COMMAND", "INFO", command)
@@ -47,12 +30,10 @@ def probe_vector_set_commands(
         if not command_info_present(info):
             raise VectorSetUnavailable(f"Redis 未启用 Vector Set {command}；需要 Redis 8+")
 
-
 def validate_version(index_version: str) -> str:
     if not isinstance(index_version, str) or not _VERSION_PATTERN.fullmatch(index_version):
         raise ValueError("index_version 不能为空，且只能包含字母、数字、点、下划线或短横线")
     return index_version
-
 
 def vector_set_key(entity_kind: EntityKind | str, index_version: str, *, prefix: str = VECTOR_SET_PREFIX) -> str:
     version = validate_version(index_version)
@@ -63,27 +44,18 @@ def vector_set_key(entity_kind: EntityKind | str, index_version: str, *, prefix:
         raise ValueError("vector set prefix 不能为空且不能包含空白")
     return f"{prefix}{kind}:{version}"
 
-
 def vector_member(entity_kind: EntityKind | str, entity_id: int) -> str:
     kind = entity_kind.value if isinstance(entity_kind, EntityKind) else str(entity_kind).upper()
     if kind not in {item.value for item in EntityKind} or isinstance(entity_id, bool) or int(entity_id) < 1:
         raise ValueError("entity member 无效")
     return f"{kind}:{int(entity_id)}"
 
-
 def _decode(value: Any) -> Any:
     return value.decode("utf-8") if isinstance(value, bytes) else value
 
-
 def parse_vsim_response(raw: Any) -> list[dict[str, Any]]:
-    """归一化 RESP2 的 ``VSIM ... WITHSCORES WITHATTRIBS`` 行。
-
-    每行结果由 ``member, score, json_attributes`` 组成。
-    格式错误的行会被忽略；无效的 Redis 响应绝不会成为候选项。
-    """
 
     if isinstance(raw, Mapping):
-        # redis-py 在 RESP3 下可能返回 {member: (score, attrs)}。
         rows: list[dict[str, Any]] = []
         for member, value in raw.items():
             if isinstance(value, (list, tuple)) and value:
@@ -100,7 +72,6 @@ def parse_vsim_response(raw: Any) -> list[dict[str, Any]]:
         if row:
             rows.append(row)
     return rows
-
 
 def _result_row(member: Any, score: Any, attrs: Any) -> dict[str, Any]:
     member_text = str(_decode(member) or "")
@@ -130,9 +101,7 @@ def _result_row(member: Any, score: Any, attrs: Any) -> dict[str, Any]:
         return {}
     return payload
 
-
 class RedisVectorSet:
-    """底层带版本 Vector Set 读写适配器。"""
 
     def __init__(self, redis_client: Any, *, prefix: str = VECTOR_SET_PREFIX, quantization: str = "Q8") -> None:
         self._redis = redis_client
@@ -145,7 +114,6 @@ class RedisVectorSet:
         return vector_set_key(entity_kind, index_version, prefix=self._prefix)
 
     def ensure_version(self, index_version: str) -> None:
-        """校验服务端能力，且不创建空的假索引。"""
         validate_version(index_version)
         probe_vector_set_commands(self._redis)
 
@@ -212,7 +180,6 @@ class RedisVectorSet:
         raw = self._redis.execute_command("VEMB", self.key(entity_kind, index_version), vector_member(entity_kind, entity_id), "RAW")
         return raw if isinstance(raw, bytes) else None
 
-
 def safe_attributes(
     *,
     entity_kind: EntityKind,
@@ -225,7 +192,6 @@ def safe_attributes(
     source_active: bool = True,
     **metadata: Any,
 ) -> dict[str, Any]:
-    """构造与向量一同存储的白名单公开属性。"""
 
     attributes: dict[str, Any] = {
         "entity_kind": entity_kind.value,

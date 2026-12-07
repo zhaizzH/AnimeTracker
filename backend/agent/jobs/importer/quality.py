@@ -1,4 +1,3 @@
-"""只读的数据质量预览；不会修改数据库或对象存储。"""
 
 from __future__ import annotations
 
@@ -17,7 +16,6 @@ from sqlalchemy import text
 from app.shared.observability import log_event
 from jobs.queue import JobQueue, policy_for
 
-
 Category = Literal[
     "NON_ANIME", "NSFW", "SOURCE_MISSING", "SELF_RELATION", "MISSING_COVER_OBJECT",
     "UNREFERENCED_OBJECT", "NO_EPISODES", "EPISODE_SHORTAGE", "EPISODE_STATUS_DRIFT",
@@ -31,7 +29,6 @@ CATEGORIES: tuple[Category, ...] = (
     "BLANK_TAG", "NOISY_TAG",
 )
 
-
 @dataclass(frozen=True)
 class QualityItem:
     category: Category
@@ -41,7 +38,6 @@ class QualityItem:
 
     def as_dict(self) -> dict[str, Any]:
         return {"category": self.category, "action": self.action, "target": self.target, "details": dict(self.details)}
-
 
 @dataclass(frozen=True)
 class QualityReport:
@@ -86,9 +82,7 @@ class QualityReport:
             payload["vectorCardinality"] = self.vector_cardinality
         return payload
 
-
 def database_fingerprint(db) -> str:
-    """覆盖所有清理目标表的稳定摘要，供 apply 前失效检测使用。"""
     result = db.execute(text(
         "SELECT SHA2(CONCAT_WS('|', "
         "(SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(updated_at), ''), ':', COALESCE(SUM(id), 0), ':', "
@@ -101,7 +95,6 @@ def database_fingerprint(db) -> str:
     value = result.scalar()
     return str(value or "empty")
 
-
 def minio_fingerprint(minio) -> str:
     if hasattr(minio, "fingerprint"):
         return str(minio.fingerprint())
@@ -109,7 +102,6 @@ def minio_fingerprint(minio) -> str:
 
     names = sorted(_list_object_names(minio))
     return hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest()
-
 
 def build_quality_report(
     db,
@@ -120,7 +112,6 @@ def build_quality_report(
     embedding_contract: Mapping[str, Any] | None = None,
     redis_index: Any | None = None,
 ) -> QualityReport:
-    """检查约定的 11 类问题，所有查询均为只读。"""
     if as_of.tzinfo is None:
         as_of = as_of.replace(tzinfo=timezone.utc)
     grouped: dict[Category, list[QualityItem]] = {category: [] for category in CATEGORIES}
@@ -203,24 +194,14 @@ def build_quality_report(
         samples = tuple({"subjectId": subject_id, "expected": expected_hashes[subject_id], "observed": str(observed_hashes[subject_id])} for subject_id in sample_ids)
     return QualityReport(as_of, commit, dirty, database_digest, minio_fingerprint(minio), {key: tuple(value) for key, value in grouped.items()}, index_version, embedding_contract, coverage, samples, catalog_count, vector_cardinality)
 
-
 def write_quality_report(report: QualityReport, path: str | Path) -> str:
-    """写出确定性 JSON 并返回 cleanup 必须回显的完整摘要。"""
     content = json.dumps(report.as_dict(), ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8") + b"\n"
     Path(path).write_bytes(content)
     return hashlib.sha256(content).hexdigest()
 
-
 def canonical_cover_object_path(image: object, minio) -> str | None:
-    """从公开 URL 提取桶内路径；绝不把 URL 作为 MinIO object name。
-
-    支持一种公开形态与一种存量形态：
-    - 反代前缀（可为绝对 URL 或根相对路径，如 ``/media``）——升级后写入的形态
-    - ``endpoint/bucket`` 绝对 URL——升级前写入的存量数据
-    """
     if not isinstance(image, str) or not image:
         return None
-    # 先试前缀：/media 是根相对路径，无 scheme/netloc，必须先于绝对 URL 判断。
     public_base_url = str(getattr(minio, "public_base_url", "") or "").rstrip("/")
     if public_base_url and image.startswith(public_base_url + "/"):
         return _cover_object_name(image[len(public_base_url) + 1:])
@@ -236,15 +217,12 @@ def canonical_cover_object_path(image: object, minio) -> str | None:
         return None
     return _cover_object_name("/".join(parts[1:]))
 
-
 def _cover_object_name(object_name: str) -> str | None:
-    """仅接受 covers/ 下的桶内路径，排除空值与穿越写法。"""
     if not object_name.startswith("covers/") or "://" in object_name:
         return None
     if any(part in ("", ".", "..") for part in object_name.split("/")):
         return None
     return object_name
-
 
 def git_state() -> tuple[str, bool]:
     root = Path(__file__).resolve().parents[3]
@@ -255,10 +233,8 @@ def git_state() -> tuple[str, bool]:
     except (OSError, subprocess.CalledProcessError):
         return "unknown", True
 
-
 def _rows(db, query: str) -> Sequence[Mapping[str, Any]]:
     return db.execute(text(query)).mappings().all()
-
 
 def _list_object_names(minio) -> list[str]:
     if hasattr(minio, "list_objects"):
@@ -271,7 +247,6 @@ def _list_object_names(minio) -> list[str]:
         objects = client.list_objects(bucket, recursive=True)
     return [item if isinstance(item, str) else item.object_name for item in objects]
 
-
 def _expected_episode_status(airdate: object, as_of: datetime) -> str | None:
     if isinstance(airdate, str):
         try:
@@ -282,15 +257,12 @@ def _expected_episode_status(airdate: object, as_of: datetime) -> str | None:
         return None
     return "Air" if airdate < as_of.date() else "Today" if airdate == as_of.date() else "NA"
 
-
 def _endpoint_netloc(endpoint: str) -> str:
     parsed = urlparse(endpoint if "://" in endpoint else f"//{endpoint}")
     return parsed.netloc.lower()
 
-
 def _item(category: Category, action: Action, target: int | str, details: Mapping[str, Any]) -> QualityItem:
     return QualityItem(category, action, target, details)
-
 
 def _expected_content_hashes(db, index_version: str) -> dict[int, str]:
     try:
@@ -308,7 +280,6 @@ def _expected_content_hashes(db, index_version: str) -> dict[int, str]:
             raise RuntimeError("MySQL content_hash 为空")
         result[subject_id] = normalized
     return result
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="生成只读的 RAG 数据质量报告")
@@ -342,7 +313,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"report={output}")
     print(f"sha256={digest}")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

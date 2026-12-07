@@ -52,25 +52,16 @@ class RetrievalResult:
 AuthorityLookup = Callable[..., dict | list]
 EvidenceLookup = Callable[..., dict | list]
 
-
 @dataclass(frozen=True)
 class RagLookups:
-    """一次检索所需的、已绑定用户凭据的 Business 调用面。
-
-    绑定发生在请求边界（``BusinessGateway.for_user``）；检索层不再接触 token。
-    """
 
     authority: AuthorityLookup
     business_search: AuthorityLookup
-    #: Evidence 是最终权威边界（ADR 0011）：没有它就没有可用候选，
-    #: 所以它不是可选项——少传一个参数不该变成静默降级。
     evidence: EvidenceLookup
     resolve: EntityResolveLookup | None = None
     lexical: AuthorityLookup | None = None
 
-
 class RagRetrievalService:
-    """混合召回只产生经过 Business 权威回查的安全候选。"""
 
     def __init__(
         self,
@@ -113,9 +104,6 @@ class RagRetrievalService:
             except Exception:
                 vector = None
         effective_lexical = lookups.lexical
-        # 实体关系是权威白名单。存在文本意图时，只要词法/向量结果
-        # 有候选就保留；仅当该结果为空时，才用完整白名单
-        # 作为有界索引的兜底。
         textual_intent = has_textual_intent(query)
         entity_candidates_exhausted = False
         versioned_semantic = getattr(self._index, "semantic_search_for_version", None)
@@ -123,8 +111,6 @@ class RagRetrievalService:
             lexical_payload: Any = None
             version: str | None = None
             if callable(versioned_semantic):
-                # 业务侧词法契约是发布版本的唯一来源。
-                # 缺少版本号的响应必须失败即闭合。
                 if effective_lexical is None:
                     raise RuntimeError("MySQL 词法检索适配器不可用")
                 lexical_payload = effective_lexical(query)
@@ -151,19 +137,12 @@ class RagRetrievalService:
                 if excluded:
                     candidates = [candidate for candidate in candidates if candidate.subject_id not in excluded]
                 if not candidates:
-                    # 实体过滤可能清空有界索引窗口中的全部条目。
-                    # 不要用空批次调用业务侧：部分适配器会拒绝，
-                    # 且下方白名单兜底需要机会去查询已解析的 ID。
                     entity_candidates_exhausted = entity_subject_ids is not None
                     continue
                 result = self._authoritative_result(
                     candidates, query, lookups, preference,
                 )
                 if entity_subject_ids and result.available and (not textual_intent or not result.items):
-                    # 词法/向量存储刻意只返回有界的 top-N 窗口。
-                    # 实体关系展开是权威白名单，因此该窗口之外的候选
-                    # 仍须在有界的业务批次中校验后，
-                    # 才能判定结果完整。
                     allowlist_result = self._authoritative_allowlist_result(
                         entity_subject_ids,
                         query,
@@ -186,10 +165,6 @@ class RagRetrievalService:
             redis_failed = True
             lexical, semantic = [], []
 
-        # 向量/文本索引只返回其 top-N 窗口。白名单中的实体可能
-        # 合理地排在该窗口之外，因此在判定无结果前要
-        # 做一次精确的权威批量查询；这能避免实体过滤
-        # 变成意外的召回上限。
         if entity_subject_ids and not redis_failed and (
             not textual_intent or not lexical or not semantic or entity_candidates_exhausted
         ):
@@ -219,7 +194,6 @@ class RagRetrievalService:
         lookups: RagLookups,
         preference: Mapping[int | str, float] | UserPreference | None,
     ) -> RetrievalResult:
-        """回查完整实体 allowlist，避免索引 top-N 截断关系结果。"""
         safe_items: dict[int, RetrievalCandidate] = {}
         for offset in range(0, len(subject_ids), 50):
             batch = subject_ids[offset : offset + 50]
@@ -272,7 +246,6 @@ class RagRetrievalService:
             return RetrievalResult(available=False, items=[], reason="business_unavailable")
         rows = items_of(response)
         if rows is None:
-            # 形状无法识别不是「没有候选」：不能把故障伪装成空结果。
             return RetrievalResult(available=False, items=[], reason="business_unavailable")
         details_by_id: dict[int, Mapping[str, Any]] = {}
         for item in rows:
@@ -284,9 +257,6 @@ class RagRetrievalService:
                 continue
             if subject_id > 0:
                 details_by_id[subject_id] = item
-        # 批量 Subject 接口刻意只返回基础权威字段。
-        # 在 Evidence 之前校验该边界，但此处不要应用结构化过滤：
-        # metaTags 等字段只有 Evidence 响应才提供。
         safe = [
             replace(candidate, details=details_by_id[candidate.subject_id])
             for candidate in candidates
@@ -296,12 +266,7 @@ class RagRetrievalService:
         if safe:
             safe, evidence_ok = enrich_evidence(safe, lookups.evidence)
             if not evidence_ok:
-                # Evidence 是数据进入 Agent 上下文前的最终权威边界。
-                # 部分失败或整体失败的响应绝不能静默回退到
-                # Redis/Subject 详情。
                 return RetrievalResult(available=False, items=[], reason="evidence_unavailable")
-            # 只有在 Evidence 提供了完整字段（metaTags、score、ratingTotal、airDate 等）
-            # 之后才应用结构化过滤。
             safe = [
                 candidate
                 for candidate in safe
@@ -355,7 +320,6 @@ class RagRetrievalService:
             return RetrievalResult(available=True, items=[])
         return self._authoritative_result(candidates, query, lookups, preference)
 
-    # ---- 测试契约委托：既有测试直调这些私有方法，保留薄转发。----
     from app.rag.lexical import build_expression
     _build_expression = staticmethod(build_expression)
     _enrich_evidence = staticmethod(enrich_evidence)

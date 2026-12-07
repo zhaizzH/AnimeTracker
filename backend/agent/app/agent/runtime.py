@@ -10,9 +10,7 @@ from langchain_core.messages import HumanMessage
 from app.agent.budget_middleware import MODEL_LIMIT_MARKER
 from app.shared.observability import classify_error, elapsed_ms, log_event
 
-
 def _run_async(coro: Any) -> Any:
-    """在同步上下文安全执行异步协程;保留当前 contextvars(事件总线 emitter)。"""
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -23,7 +21,6 @@ def _run_async(coro: Any) -> Any:
         with ThreadPoolExecutor(max_workers=1) as pool:
             return pool.submit(current_context.run, asyncio.run, coro).result()
     return asyncio.run(coro)
-
 
 def extract_text(chunk: Any) -> str:
     content = getattr(chunk, "content", None)
@@ -37,14 +34,12 @@ def extract_text(chunk: Any) -> str:
         return "".join(parts)
     return ""
 
-
 def _normalize_history_messages(history_messages: list[Any] | str | None) -> list[Any]:
     if isinstance(history_messages, list):
         return list(history_messages)
     if history_messages is None:
         return []
     return [HumanMessage(content=str(history_messages))]
-
 
 def _extract_reasoning_content_from_chunk(chunk: Any) -> str:
     parts: list[str] = []
@@ -57,22 +52,15 @@ def _extract_reasoning_content_from_chunk(chunk: Any) -> str:
             continue
         normalized = raw.strip()
         if normalized and normalized not in seen:
-            # 保留分块边界与有意的空格。仅丢弃空白分块和完全重复的载荷。
             parts.append(raw)
             seen.add(normalized)
     return "".join(parts)
-
 
 @dataclass(frozen=True)
 class _AgentInvokeResult:
     payload: Any
 
-
 def _extract_usage(messages: list[Any]) -> tuple[int | None, int | None, int | None]:
-    """从最后一条 AI 消息提取 usage_metadata;不可靠时返回 (None, None, None)。
-
-    绝不根据文本长度伪造 token 数。
-    """
     for message in reversed(messages):
         if str(getattr(message, "type", "") or "").lower() != "ai":
             continue
@@ -86,13 +74,7 @@ def _extract_usage(messages: list[Any]) -> tuple[int | None, int | None, int | N
         return None, None, None
     return None, None, None
 
-
 def _extract_budget_final_text(state: dict[str, Any]) -> str:
-    """取出预算降级消息的正文；没有内部标记时返回空串。
-
-    模型预算命中时，中间件注入的 AIMessage 不经过 model 流式节点，只靠增量收集
-    会得到空回答。这里只认显式标记，不做「末条 AI 回退」——那会重复发射正常回答。
-    """
     for message in reversed(list(state.get("messages") or [])):
         if str(getattr(message, "type", "") or "").lower() != "ai":
             continue
@@ -101,7 +83,6 @@ def _extract_budget_final_text(state: dict[str, Any]) -> str:
             return ""
         return extract_text(message)
     return ""
-
 
 def agent_invoke(
     agent_instance: Any,
@@ -138,7 +119,6 @@ def agent_invoke(
             outputTokens=output_tokens,
             totalTokens=total_tokens,
         )
-
 
 def agent_stream(
     agent_instance: Any,
@@ -200,12 +180,10 @@ def agent_stream(
                     answer_chunks.append(delta)
                     if on_model_delta is not None:
                         on_model_delta(delta)
-            # 预算降级消息只存在于最终 values，必须在这里补进回答流。
             budget_text = _extract_budget_final_text(latest_state_inner)
             if budget_text:
                 if first_token_at is None:
                     first_token_at = time.perf_counter()
-                # 已有正文时另起一段，避免拼接成一句
                 delta = f"\n\n{budget_text}" if answer_chunks else budget_text
                 answer_chunks.append(delta)
                 if on_model_delta is not None:
@@ -217,8 +195,6 @@ def agent_stream(
         return {
             "streamed_text": "".join(answer_chunks),
             "streamed_thinking": "".join(thinking_chunks),
-            # 嵌套图（create_agent）的 state 与调用方隔离，意图只在这里可见，
-            # 不回传则外层条件边永远读不到（design D1）。
             "navigation_intent": latest_state.get("navigation_intent"),
         }
     except Exception as exc:

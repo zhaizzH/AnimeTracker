@@ -6,14 +6,12 @@ import redis
 MODEL_CONFIG_KEY = "agent:config:model"
 _REFRESH_SECONDS = 5.0
 
-
 class RedisModelConfigRepository:
     def __init__(self, redis_url: str):
         self._redis_url = redis_url
         self._cache: dict = {"ts": 0.0, "data": None}
 
     def get(self) -> dict | None:
-        """读取运行时模型配置(Redis); 短 TTL 缓存, 未设置/不可用返回 None。"""
         now = time.monotonic()
         if now - self._cache["ts"] < _REFRESH_SECONDS:
             return self._cache["data"]

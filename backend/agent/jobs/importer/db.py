@@ -1,4 +1,3 @@
-"""数据库模型与 upsert 操作"""
 
 import logging
 import json
@@ -15,11 +14,7 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from storage import CoverResult
 
-# ponytail: 直接写 SQL 和 SQLAlchemy ORM 配合，不用 declarative base 减少一层概念
-
-
 def _infer_weekday(air_date: str | None) -> int | None:
-    """从 YYYY-MM-DD 推出星期（0=周日, 1=周一 … 6=周六）。"""
     if not air_date:
         return None
     try:
@@ -28,9 +23,7 @@ def _infer_weekday(air_date: str | None) -> int | None:
     except (ValueError, TypeError):
         return None
 
-
 def upsert_subject(session: Session, data: dict, cover: "CoverResult | None" = None) -> int:
-    """INSERT … ON DUPLICATE KEY UPDATE subject，返回 subject.id。"""
     bangumi_id = data["id"]
     existing = session.execute(
         text("SELECT id FROM subject WHERE bangumi_id = :bid"),
@@ -107,16 +100,11 @@ def upsert_subject(session: Session, data: dict, cover: "CoverResult | None" = N
 
     return subject_id
 
-
 def upsert_episodes(session: Session, subject_id: int, episodes: list[dict]):
-    """upsert 剧集列表。使用 (subject_id, bangumi_ep_id) 作为匹配键。"""
     now = datetime.now()
     today = now.date()
     for ep in episodes:
         bangumi_ep_id = ep["id"]
-        # Bangumi 会把剧集区间文本（如「第0话 - 第12话, 第14话 - 第25话」）塞进
-        # duration，超出列宽时 MySQL 抛 DataError 1406，整条目事务回滚。截断保命，
-        # 避免一个畸形字段废掉整部番剧的导入。
         duration = ep.get("duration")
         if isinstance(duration, str) and len(duration) > 64:
             logger.warning("duration 超长已截断 subject_id=%s ep=%s", subject_id, bangumi_ep_id)
@@ -126,13 +114,11 @@ def upsert_episodes(session: Session, subject_id: int, episodes: list[dict]):
             {"sid": subject_id, "eid": bangumi_ep_id},
         ).scalar()
 
-        airdate = ep.get("airdate") or None  # 空字符串 → NULL
-        # ponytail: Bangumi API 有时返回中文日期格式
+        airdate = ep.get("airdate") or None
         if airdate:
             airdate = airdate.replace("年", "-").replace("月", "-").replace("日", "")
             airdate = airdate.replace(" ", "")
 
-        # ponytail: airdate 推 status，不用 API 返回的值
         ep_status = "NA"
         if airdate:
             try:
@@ -190,10 +176,7 @@ def upsert_episodes(session: Session, subject_id: int, episodes: list[dict]):
                 },
             )
 
-
 def upsert_tags(session: Session, subject_id: int, tags: list[dict]):
-    """upsert 标签。使用 (subject_id, name) 作为匹配键（表中有唯一索引）。"""
-    # ponytail: 按 name 排序，让并发线程以相同顺序获取行锁，消除死锁环
     for tag in sorted(tags, key=lambda t: t.get("name", "")):
         name = tag.get("name", "")
         count = tag.get("count", 0)
@@ -206,13 +189,7 @@ def upsert_tags(session: Session, subject_id: int, tags: list[dict]):
             {"subject_id": subject_id, "name": name, "count": count, "count2": count},
         )
 
-
 def upsert_relations(session: Session, subject_id: int, relations: list[dict]) -> bool:
-    """验证全部关系目标后，再替换条目关联并双向写入。
-
-    subject_id 为本地 PK。relations 中每个元素的 id 为 Bangumi API ID，
-    需先解析为本地 subject.id 再写入，否则 FK 约束会失败。
-    """
     resolved = []
     seen_pairs: set[tuple[int, str]] = set()
     for rel in relations:
@@ -222,7 +199,6 @@ def upsert_relations(session: Session, subject_id: int, relations: list[dict]) -
         if not bangumi_id or not relation_type:
             continue
 
-        # bangumi_id → 本地 subject.id
         local_id = session.execute(
             text("SELECT id FROM subject WHERE bangumi_id = :bid"),
             {"bid": bangumi_id},
@@ -236,7 +212,6 @@ def upsert_relations(session: Session, subject_id: int, relations: list[dict]) -
         seen_pairs.add(pair)
         resolved.append(pair)
 
-    # 只有所有可写关系均已解析才删除旧边，避免临时缺失造成图谱退化。
     session.execute(
         text("DELETE FROM subject_relation WHERE subject_id = :sid OR related_subject_id = :sid2"),
         {"sid": subject_id, "sid2": subject_id},
@@ -244,7 +219,6 @@ def upsert_relations(session: Session, subject_id: int, relations: list[dict]) -
 
     for local_id, relation_type in resolved:
 
-        # 正向：subject_id → local_id
         session.execute(
             text("""
                 INSERT INTO subject_relation (subject_id, related_subject_id, relation)
@@ -254,7 +228,6 @@ def upsert_relations(session: Session, subject_id: int, relations: list[dict]) -
             {"sid": subject_id, "rid": local_id, "rel": relation_type, "rel2": relation_type},
         )
 
-        # 反向：local_id → subject_id（双向）
         inverse_rel = _inverse_relation(relation_type)
         session.execute(
             text("""
@@ -266,10 +239,7 @@ def upsert_relations(session: Session, subject_id: int, relations: list[dict]) -
         )
     return True
 
-
 def _inverse_relation(relation: str) -> str:
-    """返回关联类型的反向关系。"""
-    # Bangumi API 返回中文关系名，映射表必须用中文 key（英文 key 永远匹配不上）
     mapping = {
         "prequel": "sequel",
         "sequel": "prequel",
@@ -283,9 +253,7 @@ def _inverse_relation(relation: str) -> str:
     }
     return mapping.get(relation, relation)
 
-
 def create_import_record(session: Session, mode: str, season_key: Optional[str] = None) -> int:
-    """创建导入记录，返回 record_id。"""
     result = session.execute(
         text("""
             INSERT INTO import_record (mode, season_key, started_at, status, created_at)
@@ -294,7 +262,6 @@ def create_import_record(session: Session, mode: str, season_key: Optional[str] 
         {"mode": mode, "season_key": season_key, "now": datetime.now()},
     )
     return result.lastrowid
-
 
 def update_import_progress(
     session: Session,
@@ -305,7 +272,6 @@ def update_import_progress(
     failure: int = 0,
     skipped: int = 0,
 ) -> None:
-    """每处理一项刷新断点、计数和心跳；调用方负责所属事务。"""
     session.execute(
         text(
             "UPDATE import_record SET checkpoint_json=CAST(:checkpoint_json AS JSON), "
@@ -323,10 +289,8 @@ def update_import_progress(
         },
     )
 
-
 def complete_import_record(session: Session, record_id: int, subject_count: int,
                            status: str = "COMPLETED", error_message: Exception | str | None = None):
-    """完成导入记录。"""
     session.execute(
         text("""
             UPDATE import_record SET
@@ -343,9 +307,7 @@ def complete_import_record(session: Session, record_id: int, subject_count: int,
         },
     )
 
-
 def load_resume_record(session: Session, mode: str, season_key: Optional[str] = None):
-    """读取最近一个可恢复记录；已完成记录绝不复用。"""
     row = session.execute(
         text(
             "SELECT id, checkpoint_json FROM import_record WHERE mode=:mode "
@@ -359,7 +321,6 @@ def load_resume_record(session: Session, mode: str, season_key: Optional[str] = 
         return None
     checkpoint = row["checkpoint_json"]
     return int(row["id"]), (json.loads(checkpoint) if isinstance(checkpoint, str) else checkpoint)
-
 
 def resume_import_record(session: Session, record_id: int) -> None:
     session.execute(

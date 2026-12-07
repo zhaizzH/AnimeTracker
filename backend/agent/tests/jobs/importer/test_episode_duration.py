@@ -1,29 +1,16 @@
-"""``upsert_episodes`` 对畸形 ``duration`` 的截断防护。
-
-背景：Bangumi v0 的 ``/v0/episodes`` 对部分 SP/ED 条目会把**剧集区间文本**
-塞进 ``duration`` 字段（实测 ``'第0话 - 第12话, 第14话 - 第25话'``，23 字符），
-而 ``episode.duration`` 列宽有限。不截断时 MySQL 抛
-``DataError (1406, "Data too long for column 'duration'")``，导致**整个条目的
-事务回滚**——一部番剧的 subject/episode/person/character 全部丢失。
-
-本测试锁定「超长值必须被截断而非上抛」这一契约。用假 Session 捕获绑定参数，
-不连真实数据库。
-"""
 
 from __future__ import annotations
 
 from jobs.importer.db import upsert_episodes
 from tests.jobs._sql_stub import StubResult, StubSession
 
-OVERLONG = "第0话 - 第12话, 第14话 - 第25话" * 3  # 69 字符，远超列宽
+OVERLONG = "第0话 - 第12话, 第14话 - 第25话" * 3
 
 def _FakeSession():
-    """既有行查询恒返回空（走 INSERT 分支）；写语句 rowcount=1。"""
     return StubSession(
         default=StubResult(rowcount=1),
         responses={"SELECT": StubResult(scalar=None)},
     )
-
 
 def _episode(duration):
     return {
@@ -38,7 +25,6 @@ def _episode(duration):
     }
 
 def _inserted_duration(session):
-    """取出 INSERT 语句绑定的 duration 值。"""
     for sqltext, params in session.calls:
         if "INSERT INTO episode" in sqltext:
             return params["duration"]

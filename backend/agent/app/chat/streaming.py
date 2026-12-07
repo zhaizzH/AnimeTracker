@@ -18,18 +18,15 @@ from app.chat.pending_events import PendingActionEvent
 
 logger = logging.getLogger(__name__)
 
-
 @dataclass
 class StreamConfig:
     workflow: Any
     build_initial_state: Callable[[], dict]
-    # 图步数最后防线（design D3）：必填，不吃 LangGraph 默认值。
     recursion_limit: int
     extract_final_content: Callable[[dict], str] | None = None
     map_exception: Callable[[Exception], str] | None = None
     on_answer_completed: Callable[[str, list[str]], Awaitable[None] | None] | None = None
     on_pending_action: Callable[[PendingActionEvent], Awaitable[None] | None] | None = None
-
 
 def _build_agent_event(payload: AgentEvent | dict) -> AgentEvent | None:
     if isinstance(payload, AgentEvent):
@@ -57,37 +54,22 @@ def _build_agent_event(payload: AgentEvent | dict) -> AgentEvent | None:
         meta=payload.get("meta") if isinstance(payload.get("meta"), dict) else {},
     )
 
-
 def _extract_route_target(latest_state: dict) -> str | None:
     routing = latest_state.get("routing") or {}
     target = routing.get("route_target")
     return target if isinstance(target, str) and target else None
 
-
 def _extract_route_source(latest_state: dict) -> str | None:
     source = latest_state.get("route_source")
     return source if isinstance(source, str) and source else None
 
-
 async def stream_agent_events(config: StreamConfig) -> AsyncIterator[AgentEvent]:
-    """执行 workflow 并按产生顺序输出内部 AgentEvent。
-
-    本函数是**纯事件生产者**：不调用 ``on_answer_completed`` / ``on_pending_action``。
-    收尾与落库由 ``ChatRunManager._drive`` 统一负责（D1 回调提升），这样「有人读」
-    与「是否落库」彻底解耦。``StreamConfig`` 仍保留这两个字段，供 manager 读取。
-
-    ``pending_action_collector`` 也由 :meth:`ChatRunManager._drive` 安装。本函数不再
-    自行 ``set``：那会遮蔽外层 collector，导致工具报告的动作丢失。
-    """
     state = config.build_initial_state()
     queue: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
 
     class _QueueEventSink:
         def emit(self, event: AgentEvent) -> None:
-            # 同一事件循环内直接入队(否则 call_soon_threadsafe 的延迟可能让
-            # 同步 "done" 先入队而丢掉已发射事件);跨线程(节点经 _run_async 线程池)
-            # 时仍走 call_soon_threadsafe。
             try:
                 running_loop = asyncio.get_running_loop()
             except RuntimeError:
@@ -121,7 +103,7 @@ async def stream_agent_events(config: StreamConfig) -> AsyncIterator[AgentEvent]
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.exception("Agent 工作流执行异常")  # 记录真实异常,避免被 map_exception 吞掉
+            logger.exception("Agent 工作流执行异常")
             await queue.put(("error", exc))
         finally:
             await queue.put(("done", None))
@@ -137,8 +119,6 @@ async def stream_agent_events(config: StreamConfig) -> AsyncIterator[AgentEvent]
                 error_type = classify_error(payload)
                 text = config.map_exception(payload) if config.map_exception else "处理请求时出错，请重试"
                 yield AgentEvent(type=AgentEventType.ANSWER, text=text)
-                # 显式失败信号：下游（ChatRunManager）据此把 run 标为 FAILED，
-                # 并给落库的 assistant 消息加中断标记。
                 yield AgentEvent(
                     type=AgentEventType.STATUS,
                     state="error",
@@ -172,7 +152,6 @@ async def stream_agent_events(config: StreamConfig) -> AsyncIterator[AgentEvent]
                 yield AgentEvent(type=AgentEventType.ANSWER, text=text)
 
         success = not has_error
-        # 终态 END 帧只由 ChatRunManager._finish 追加（design.md：单一生产者）。
     except asyncio.CancelledError:
         error_type = "CLIENT_DISCONNECTED"
         success = False

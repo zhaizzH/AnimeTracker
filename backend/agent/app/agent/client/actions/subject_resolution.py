@@ -1,22 +1,3 @@
-"""单标题「加入想看 / 设类型」的确定性解析入口。
-
-输入标题或显式 ID，输出三种之一：错误 / 无匹配 / 唯一精确预览或 SUBJECT_RESOLUTION 待选择。
-副作用：通过 ``emit_pending_action_set/clear`` 触发状态变更；自身不持久化。
-
-职责拆分：
-- 标题归一化 → ``title_normalizer.py``
-- 候选匹配与选择 → ``candidate_matcher.py``
-- Business /batch 权威校验 → ``subject_authority.py``
-- 本文件只保留主流程编排与工具入口。
-
-安全边界（与 design.md / spec 一致）：
-- 用户显式给出 subjectId 时跳过名称搜索，但仍必须经过 ``/api/client/subjects/batch`` 权威校验。
-- 只有标题时先调用 Business ``/api/client/subjects/search``；只有 Business 成功且候选为空时才回退 RAG。
-- Business/RAG 的基础设施错误、超时、坏响应绝不伪装成「无结果」，也不触发 RAG 回退。
-- 归一化只做安全字符处理，绝不做「第二季/第2季」等语义转换。
-- 所有候选进入预览前都经过 ``/batch`` 过滤 ``active=true``、``type=2``、``nsfw=false``，且 ``excludeCollected=false``。
-- 唯一精确候选复用既有 ``build_wishlist_preview``；多个或歧义候选保存 ``SUBJECT_RESOLUTION`` 等待用户选择，绝不自动预览。
-"""
 
 from __future__ import annotations
 
@@ -54,12 +35,10 @@ from app.chat.user import UserInfo
 from app.rag.schemas import RetrievalQuery
 from app.rag.use_case import RetrieveSubjectsUseCase
 
-# 与既有待确认动作一致：复用 Agent Redis 键和 600 秒 TTL，不新增存储系统。
 _RESOLUTION_TTL_SECONDS = 600
 _MAX_RESOLUTION_CANDIDATES = 10
 _SEARCH_SIZE = 15
 _RAG_QUERY_MAX_LEN = 200
-
 
 def _candidates_from_rows(
     rows: list[dict],
@@ -88,9 +67,7 @@ def _candidates_from_rows(
         )
     return candidates
 
-
 def _business_lookup(title: str, api: BusinessApi) -> dict:
-    """Business 首查：唯一精确 → EXACT；非空无唯一精确 → 安全候选；成功空 → 触发 RAG 回退。"""
     try:
         response = api.search_subjects(title, size=_SEARCH_SIZE)
     except Exception:  # noqa: BLE001 - 基础设施错误不得伪装成无结果，也不回退 RAG
@@ -114,7 +91,6 @@ def _business_lookup(title: str, api: BusinessApi) -> dict:
             "empty": False,
         }
     if matched_ids:
-        # 多个不同条目精确命中同名：歧义，保留命中项，绝不自动选中
         return {
             "error": None,
             "candidates": _candidates_from_rows(rows, "id", "BUSINESS", "CANDIDATE", matched_ids),
@@ -122,19 +98,15 @@ def _business_lookup(title: str, api: BusinessApi) -> dict:
             "empty": False,
         }
     if rows:
-        # 成功非空但没有唯一精确命中：保留安全候选，不能当作空结果回退 RAG
         return {
             "error": None,
             "candidates": _candidates_from_rows(rows, "id", "BUSINESS", "CANDIDATE"),
             "exact_unique": False,
             "empty": False,
         }
-    # 成功且空结果：允许 RAG 模糊回退
     return {"error": None, "candidates": [], "exact_unique": False, "empty": True}
 
-
 def _rag_lookup(title: str, user: UserInfo, retrieval: RetrieveSubjectsUseCase) -> dict:
-    """复用 rag_search_subjects 的 RetrieveSubjectsUseCase；不复制检索/证据逻辑。"""
     try:
         query = RetrievalQuery(semantic_query=title[:_RAG_QUERY_MAX_LEN])
     except Exception:  # noqa: BLE001 - 标题含非法控制字符或过长
@@ -163,7 +135,6 @@ def _rag_lookup(title: str, user: UserInfo, retrieval: RetrieveSubjectsUseCase) 
             "empty": False,
         }
     if rows:
-        # 相似度最高但没有唯一标题/别名精确命中：作为候选展示，绝不自动预览
         return {
             "error": None,
             "candidates": _candidates_from_rows(rows, "subjectId", "RAG", "CANDIDATE"),
@@ -172,14 +143,12 @@ def _rag_lookup(title: str, user: UserInfo, retrieval: RetrieveSubjectsUseCase) 
         }
     return {"error": None, "candidates": [], "exact_unique": False, "empty": True}
 
-
 def build_resolution_action(
     user: UserInfo,
     query: str,
     survivors: list[dict],
     collection_type: int | None = None,
 ) -> SubjectResolutionPendingAction:
-    """构造 SUBJECT_RESOLUTION 待选择状态；collection_type 记录选中后要设置的目标类型。"""
     return SubjectResolutionPendingAction(
         type="SUBJECT_RESOLUTION",
         user_id=user.user_id,
@@ -197,7 +166,6 @@ def build_resolution_action(
         ],
     )
 
-
 def resolve_candidates(
     title: str,
     subject_id: int | None,
@@ -205,13 +173,6 @@ def resolve_candidates(
     business: BusinessGateway,
     retrieval: RetrieveSubjectsUseCase,
 ) -> dict:
-    """确定性标题解析：显式 ID / Business 首查 / 仅成功空结果回退 RAG / /batch 权威校验。
-
-    返回归一化结果：
-    - ``{"kind": "error", "response": {...}}``：基础设施错误或 RAG 不可用（不回退、不预览）。
-    - ``{"kind": "no_match", "reason": str}``：无唯一有效候选。
-    - ``{"kind": "ok", "survivors": [...], "exact_unique": bool, "query": str}``。
-    """
     explicit_id = _safe_subject_id(subject_id)
     api = business.for_user(user.token)
     if explicit_id is not None:
@@ -227,7 +188,6 @@ def resolve_candidates(
             return {"kind": "error", "response": stage["error"]}
         candidates, exact_unique = stage["candidates"], stage["exact_unique"]
         if stage["empty"]:
-            # 只有 Business 成功且空结果才回退 RAG
             stage = _rag_lookup(query, user, retrieval)
             if stage["error"] is not None:
                 return {"kind": "error", "response": stage["error"]}
@@ -257,14 +217,7 @@ def resolve_candidates(
         return {"kind": "no_match", "reason": "no_valid_subject"}
     return {"kind": "ok", "survivors": survivors, "exact_unique": exact_unique, "query": query}
 
-
 def finalize_resolution(outcome: dict, user: UserInfo, *, preview_one, collection_type: int | None) -> dict:
-    """把解析结果落地为：错误 / 无匹配 / 唯一精确预览 / SUBJECT_RESOLUTION 多候选。
-
-    ``preview_one(only, user)`` 由调用方提供（想看或设类型），保证写入边界只有一处入口。
-    调用方在此之前已 emit CLEAR；若唯一候选的预览未产生待确认动作（如已收藏/无需变更），
-    最后的 CLEAR 即为最终状态，不会残留陈旧待确认动作。
-    """
     if outcome["kind"] == "error":
         return outcome["response"]
     if outcome["kind"] == "no_match":
@@ -277,7 +230,6 @@ def finalize_resolution(outcome: dict, user: UserInfo, *, preview_one, collectio
             return preview
         return {"resolved": True, "matchType": "EXACT", "preview": preview}
 
-    # 多个或歧义候选：只保存 SUBJECT_RESOLUTION，展示候选并暂停，绝不自动预览
     emit_pending_action_set(build_resolution_action(user, query, survivors, collection_type))
     return {
         "resolved": False,
@@ -295,18 +247,13 @@ def finalize_resolution(outcome: dict, user: UserInfo, *, preview_one, collectio
         ],
     }
 
-
-
 def _search_rows(response: Any) -> list[dict]:
-    """信封形状的解析统一在 app/adapters/business_envelope.py。"""
     return [row for row in (envelope_items(response) or []) if isinstance(row, dict)]
-
 
 def _selection_message(code: str | None) -> str:
     if code == "ambiguous_name":
         return "候选名称不唯一，请按序号选择"
     return "选择无效，请按候选序号或唯一名称选择"
-
 
 def build_subject_resolution_tools(business: BusinessGateway, retrieval: RetrieveSubjectsUseCase):
     @tool
@@ -324,7 +271,6 @@ def build_subject_resolution_tools(business: BusinessGateway, retrieval: Retriev
         err = _require_user(user)
         if err:
             return err
-        # 新的标题解析始终取代任何陈旧的待确认/待选择状态（只清理本地状态，不改业务数据）。
         emit_pending_action_clear()
         outcome = resolve_candidates(title, subject_id, user, business, retrieval)
         return finalize_resolution(
@@ -360,7 +306,6 @@ def build_subject_resolution_tools(business: BusinessGateway, retrieval: Retriev
 
         candidate, code = select_candidate(choice, pending.candidates)
         if candidate is None:
-            # 保留状态，允许用户重新选择
             return {"error": True, "reason": code, "message": _selection_message(code)}
 
         valid, batch_error = filter_authoritative([candidate.subject_id], business.for_user(user.token))
@@ -374,28 +319,22 @@ def build_subject_resolution_tools(business: BusinessGateway, retrieval: Retriev
         selected = {"subjectId": candidate.subject_id, "subjectName": name}
         target_type = getattr(pending, "collection_type", None)
         if target_type is None:
-            # 09-16 想看链路：选中后进入既有加入想看预览
             preview = build_wishlist_preview(
                 [{"subjectId": candidate.subject_id, "subjectName": name}], user, business
             )
             if preview.get("error"):
                 return preview
             if not preview.get("pendingItems"):
-                # 已收藏或无可确认条目：清理待选择状态，避免陈旧候选被复用
                 emit_pending_action_clear()
             return {"resolved": True, "selected": selected, "preview": preview}
 
-        # 设类型链路：选中后进入 SET_COLLECTION_TYPE 预览（延迟导入避免模块环）
         from app.agent.client.actions.collection_type import build_collection_type_preview
 
         preview = build_collection_type_preview(candidate.subject_id, name, target_type, user, business)
         if isinstance(preview, dict) and preview.get("error"):
             return preview
         if preview.get("action") == "NOOP":
-            # 已在目标类型、无需写入：清理待选择状态
             emit_pending_action_clear()
         return {"resolved": True, "selected": selected, "preview": preview}
 
     return [resolve_subject_by_title, select_resolved_subject]
-
-

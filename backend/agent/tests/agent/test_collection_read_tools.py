@@ -1,11 +1,3 @@
-"""收藏读取工具的凭据绑定。
-
-本文件补的是**迁移时暴露的覆盖洞**：这四个工具此前没有任何直接用例，把
-`business.request(..., token=user.token)` 改成 `business.for_user(user.token)`
-之后，即使 token 绑错也不会红。
-
-断言口径与 `test_collection_progress.py` 一致：用替身记录 `(method, path, token)`。
-"""
 
 from __future__ import annotations
 
@@ -15,13 +7,7 @@ from app.chat.user import UserInfo
 
 _USER = UserInfo(user_id=2, username="tester", role="USER", token="tok-abc")
 
-
 class _Business(HttpBusinessGateway):
-    """真实网关，只把 `request` 换成记录器。
-
-    **不要**在这里自己实现 `for_user`：那会把被测的绑定逻辑替身掉，
-    于是「for_user 丢掉 token」这种变异也能绿（本文件第一版就是这样假绿的）。
-    """
 
     def __init__(self, response=None):
         super().__init__("http://business.test")
@@ -35,12 +21,10 @@ class _Business(HttpBusinessGateway):
         self.params.append(dict(params or {}))
         return self._response
 
-
 def _tools(business):
     tools = build_collection_read_tools(business)
     by_name = {tool.name: tool for tool in tools}
     return by_name
-
 
 class TestTokenIsBound:
     def test_list_binds_user_token(self):
@@ -67,13 +51,11 @@ class TestTokenIsBound:
 
         assert business.calls == [("GET", "/api/client/collections", "tok-abc")]
 
-
 class TestFilters:
     def test_type_zero_is_not_sent(self):
         business = _Business()
         _tools(business)["get_my_collections"].invoke({"type": 0, "page": 1, "size": 20, "user": _USER})
 
-        # 0 表示「全部」，不是有效筛选值；带了会让后端按 type=0 过滤
         assert business.params == [{"page": 1, "size": 20}]
 
     def test_type_is_forwarded_when_set(self):

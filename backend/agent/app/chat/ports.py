@@ -3,7 +3,6 @@ from typing import Protocol, runtime_checkable
 from app.chat.models import Message, Session
 from app.chat.pending_action import PendingAction
 
-
 @runtime_checkable
 class ChatStore(Protocol):
     async def init_db(self) -> None: ...

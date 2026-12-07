@@ -1,4 +1,3 @@
-"""评测 runner 与 golden cases 加载测试。"""
 
 import json
 
@@ -13,7 +12,6 @@ from tests.evals.runner import (
     run_eval,
 )
 from tests.evals.schemas import GoldenCase, GoldenExpectation
-
 
 @pytest.fixture
 def sample_cases():
@@ -34,14 +32,11 @@ def sample_cases():
         ),
     ]
 
-
 def _mock_retrieve(results_by_query: dict):
-    """创建基于 query 的 mock 检索函数。"""
     def retrieve(query: dict) -> list[int]:
         key = json.dumps(query, sort_keys=True)
         return results_by_query.get(key, [])
     return retrieve
-
 
 class TestLoadGoldenCases:
     def test_loads_from_default_path(self):
@@ -60,7 +55,6 @@ class TestLoadGoldenCases:
             assert case.expectation.expected_subject_ids is not None
 
     def test_categories_coverage(self):
-        """确保 golden cases 覆盖所有必需场景。"""
         cases = load_golden_cases()
         categories = {case.category for case in cases}
         required = {
@@ -102,7 +96,6 @@ class TestLoadGoldenCases:
         assert {case.trace.profile_version for case in cases} == {metadata["profile_version"]}
         assert len({case.trace.evidence_id for case in cases}) == 120
 
-
 class TestEvaluateCase:
     def test_perfect_retrieval(self, sample_cases):
         case = sample_cases[0]
@@ -143,7 +136,6 @@ class TestEvaluateCase:
         assert 3 in result.hit_ids
         assert 4 not in result.hit_ids
 
-
 class TestAggregateReport:
     def test_empty_results(self):
         report = aggregate_report([])
@@ -180,7 +172,6 @@ class TestAggregateReport:
         assert report.per_category["title_alias"]["count"] == 1
         assert report.per_category["structured_filter"]["count"] == 1
 
-
 class TestRunEval:
     def test_run_eval_with_cases(self, sample_cases):
         def retrieve(query: dict) -> list[int]:
@@ -191,7 +182,6 @@ class TestRunEval:
         assert len(report.case_results) == 2
 
     def test_run_eval_loads_golden_cases(self):
-        """使用真实 golden cases 运行评测。"""
         def retrieve(query: dict) -> list[int]:
             return []
         report = run_eval(retrieve, config=EvalConfig(k=20))

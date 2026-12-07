@@ -1,8 +1,3 @@
-"""多实体数据加载器。
-
-从 MySQL 加载 Person/Character/Episode 资料，用于构建多实体 profile。
-与 IndexJobRepository.load_subject() 对称，支持 job 表（type=SEARCH_INDEX）的所有实体类型。
-"""
 
 from __future__ import annotations
 
@@ -11,11 +6,8 @@ from typing import Any
 
 from sqlalchemy import text
 
-
-
 @dataclass(frozen=True)
 class PersonEntity:
-    """加载用于 Person profile 构建的完整资料。"""
 
     person_id: int
     name: str
@@ -25,10 +17,8 @@ class PersonEntity:
     career: tuple[str, ...]
     representative_works: tuple[str, ...]
 
-
 @dataclass(frozen=True)
 class CharacterEntity:
-    """加载用于 Character profile 构建的完整资料。"""
 
     character_id: int
     name: str
@@ -38,10 +28,8 @@ class CharacterEntity:
     appearances: tuple[str, ...]
     voice_actors: tuple[str, ...]
 
-
 @dataclass(frozen=True)
 class EpisodeEntity:
-    """加载用于 Episode profile 构建的完整资料。"""
 
     episode_id: int
     subject_id: int
@@ -52,15 +40,12 @@ class EpisodeEntity:
     description: str
     airdate: str
 
-
 class MultiEntityLoader:
-    """从 MySQL 加载多实体数据供索引 profile 构建使用。"""
 
     def __init__(self, session, *, trusted_tag_min_count: int | None = None):
         self._session = session
 
     def load_person(self, entity_id: int) -> PersonEntity | None:
-        """加载 Person 实体资料（含别名、职业、代表作品）。"""
         with self._session.begin():
             row = self._session.execute(
                 text(
@@ -102,7 +87,6 @@ class MultiEntityLoader:
         )
 
     def load_character(self, entity_id: int) -> CharacterEntity | None:
-        """加载 Character 实体资料（含别名、登场作品、声优）。"""
         with self._session.begin():
             row = self._session.execute(
                 text(
@@ -153,7 +137,6 @@ class MultiEntityLoader:
         )
 
     def load_episode(self, entity_id: int) -> EpisodeEntity | None:
-        """加载 Episode 实体资料（含关联 Subject 标题）。"""
         with self._session.begin():
             row = self._session.execute(
                 text(
@@ -178,9 +161,7 @@ class MultiEntityLoader:
             airdate=str(row["airdate"] or ""),
         )
 
-
 def _parse_career(career_json: Any) -> tuple[str, ...]:
-    """解析 career_json 字段（JSON 数组字符串或 None）。"""
     if not career_json:
         return ()
     import json

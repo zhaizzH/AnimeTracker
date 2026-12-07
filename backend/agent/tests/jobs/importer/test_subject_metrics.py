@@ -5,16 +5,13 @@ from jobs.importer.repository import ImportRepository
 from jobs.importer.storage import CoverResult
 from tests.jobs._sql_stub import StubResult, StubSession
 
-
 def _Session(existing_id=None):
-    """`SELECT id FROM subject` 决定走更新还是插入；其余语句按插入处理。"""
     return StubSession(
         default=StubResult(rowcount=1, lastrowid=42),
         responses={
             "SELECT id FROM subject": StubResult(scalar=existing_id),
         },
     )
-
 
 def _normalized_subject():
     raw = {
@@ -27,10 +24,8 @@ def _normalized_subject():
     }
     return normalize_subject(raw, [])
 
-
 def _cover():
     return CoverResult("cover.jpg", "source.jpg", None, "SOURCE_FALLBACK", datetime.now(timezone.utc))
-
 
 def test_normalize_subject_preserves_score_rank_and_collected_total():
     subject = _normalized_subject()
@@ -39,7 +34,6 @@ def test_normalize_subject_preserves_score_rank_and_collected_total():
     assert subject.score == 8.7
     assert subject.rank == 321
     assert subject.collection_total == 22
-
 
 def test_repository_updates_subject_metrics():
     session = _Session(existing_id=7)
@@ -53,7 +47,6 @@ def test_repository_updates_subject_metrics():
     assert values["score"] == 8.7
     assert values["rank"] == 321
     assert values["collection_total"] == 22
-
 
 def test_repository_inserts_subject_metrics():
     session = _Session()

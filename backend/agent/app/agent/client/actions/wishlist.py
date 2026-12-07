@@ -18,7 +18,6 @@ from app.agent.client.actions.previewable import Clear, Keep, PreviewableAction
 
 _MAX_WISHLIST_PREVIEW_ITEMS = 10
 
-
 def _pending_action_from_items(items: list[dict], user: UserInfo) -> WishlistPendingAction:
     return WishlistPendingAction(
         type="ADD_TO_WISHLIST",
@@ -28,14 +27,7 @@ def _pending_action_from_items(items: list[dict], user: UserInfo) -> WishlistPen
         action_id=secrets.token_hex(8),
     )
 
-
 def build_wishlist_preview(subjects: list[dict], user: UserInfo, business: BusinessGateway) -> dict:
-    """既有加入想看预览核心：去重、跳过已收藏、生成待确认动作，不写入。
-
-    多个入口复用（推荐结果批量加入、单标题解析后的唯一候选），保证预览→确认
-    的写入边界只有一处实现。返回 ``{"pendingItems": [...], "skippedItems": [...]}``；
-    只有存在待确认条目时才发出 SET 待确认动作。
-    """
     seen = set()
     deduped = []
     for item in subjects:
@@ -65,9 +57,7 @@ def build_wishlist_preview(subjects: list[dict], user: UserInfo, business: Busin
         emit_pending_action_set(_pending_action_from_items(pending_items, user))
     return {"pendingItems": pending_items, "skippedItems": skipped_items}
 
-
 class WishlistPreviewable(PreviewableAction[WishlistPendingAction]):
-    """加入想看写链路的 execute 差异点：逐条调 /wishlist，按 infra_error 分类清理动作。"""
 
     pending_type = "ADD_TO_WISHLIST"
 
@@ -85,7 +75,6 @@ class WishlistPreviewable(PreviewableAction[WishlistPendingAction]):
             )
             if isinstance(result, dict) and result.get("error"):
                 if result.get("indeterminate"):
-                    # 超时的写可能已在业务侧生效：不重试，读一次目标状态对账。
                     state = check_collection_state(sid, user, self._business)
                     if state.get("collected"):
                         succeeded.append({"subjectId": sid, "subjectName": name})
@@ -95,7 +84,7 @@ class WishlistPreviewable(PreviewableAction[WishlistPendingAction]):
                                    "reason": "写入结果未知，请稍后查看收藏状态"})
                     continue
                 if result.get("code") is None:
-                    infra_error = True  # 基础设施错误：保留待确认动作供重试
+                    infra_error = True
                 failed.append({"subjectId": sid, "subjectName": name,
                                "reason": result.get("message", "加入失败")})
             elif isinstance(result, dict) and result.get("state") == "ALREADY_COLLECTED":
@@ -112,7 +101,6 @@ class WishlistPreviewable(PreviewableAction[WishlistPendingAction]):
         succeeded, skipped, failed, infra_error = result
         action = Keep() if infra_error else Clear()
         return action, {"succeeded": succeeded, "skipped": skipped, "failed": failed}
-
 
 def build_wishlist_tools(business: BusinessGateway):
     action = WishlistPreviewable(business)

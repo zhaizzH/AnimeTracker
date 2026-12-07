@@ -1,4 +1,3 @@
-"""``request_navigation`` 工具：参数校验 + 零 IO + 必须带 ToolMessage 的 Command（design D2/D3）。"""
 import json
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -73,7 +72,6 @@ def test_tags_are_kept_as_list() -> None:
     assert result.update["navigation_intent"]["params"] == {"tags": ["科幻", "治愈"]}
 
 def test_tool_is_not_registered_for_tool_status_events() -> None:
-    """design D2：导航工具不加 @tool_call_status，不在工具面板显示「正在调用」。"""
     from app.agent.middleware import _REGISTERED
 
     build_request_navigation_tool()
@@ -81,7 +79,6 @@ def test_tool_is_not_registered_for_tool_status_events() -> None:
     assert "request_navigation" not in _REGISTERED
 
 class _ToolCallingModel(BaseChatModel):
-    """第一次输出 tool_call，第二次输出最终答案。"""
 
     @property
     def _llm_type(self) -> str:
@@ -106,7 +103,6 @@ class _ToolCallingModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=reply)])
 
 def test_tool_runs_inside_real_create_agent_without_value_error() -> None:
-    """design D2：只写 intent 不带 ToolMessage 会在工具节点抛 ValueError，这里锁住不抛。"""
     from langchain.agents import create_agent
 
     from app.agent.state import AgentState
@@ -120,8 +116,6 @@ def test_tool_runs_inside_real_create_agent_without_value_error() -> None:
 
     assert result["navigation_intent"] == {"action": "open_profile", "params": {}}
     assert isinstance(result["messages"][-1], AIMessage)
-
-# ---------------------------------------------------------------- 写入门控（design D1/D2）
 
 class _WritePending:
     type = "ADD_TO_WISHLIST"
@@ -142,7 +136,6 @@ def test_gated_tool_rejects_navigation_while_write_pending_unresolved() -> None:
     _assert_rejected(result)
 
 def test_gated_tool_allows_navigation_after_write_resolved() -> None:
-    """D1 核心修复：写成功后 state 里 pending 仍在，门控必须放行。"""
     token = set_turn_state()
     try:
         mark_pending_resolved()
@@ -153,7 +146,6 @@ def test_gated_tool_allows_navigation_after_write_resolved() -> None:
     assert result.update["navigation_intent"] == {"action": "open_collections", "params": {}}
 
 def test_ungated_tool_ignores_write_pending() -> None:
-    """search / discover 无写工具，不挂门控。"""
     token = set_turn_state()
     try:
         result = _gated_call(gated=False, pending=_WritePending())

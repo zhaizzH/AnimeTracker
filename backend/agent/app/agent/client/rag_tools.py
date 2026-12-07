@@ -11,14 +11,11 @@ from app.agent.middleware import tool_call_status
 from app.rag.schemas import RetrievalQuery
 from app.rag.use_case import RetrieveSubjectsUseCase
 
-
 StrictEntityIds = Annotated[list[Annotated[StrictInt, Field(gt=0)]], Field(max_length=50)]
 RagToolResult = list[dict[str, Any]] | dict[str, Any]
 
-
 def _anonymous_user() -> UserInfo:
     return UserInfo(user_id=0, username="", role="USER", token="")
-
 
 def build_rag_tools(use_case: RetrieveSubjectsUseCase) -> list[Any]:
     @tool
@@ -121,7 +118,6 @@ def build_rag_tools(use_case: RetrieveSubjectsUseCase) -> list[Any]:
         return _items(use_case.execute(query, mode="recommend", user=user or _anonymous_user()))
 
     return [rag_search_subjects, rag_discover_subjects, rag_recommend_subjects]
-
 
 def _items(result: dict) -> RagToolResult:
     if not result.get("available"):

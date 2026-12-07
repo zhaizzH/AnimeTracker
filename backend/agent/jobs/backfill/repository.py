@@ -1,14 +1,3 @@
-"""ENTITY_DETAIL 任务的 MySQL 仓储实现（统一 job 表）。
-
-提供 claim/lease、重试退避、checkpoint、暂停/恢复和失败报告。
-遵循 indexer repository 相同的 lease 模式：
-- claim 使用 FOR UPDATE SKIP LOCKED 避免多 worker 竞争
-- lease 通过 updated_at 时间戳实现超时回收
-- 失败使用指数退避，超过 max_attempts 后标记 ABANDONED
-
-差异元数据（source_id / checkpoint_json / source_hash）存 job.payload_json；
-type='ENTITY_DETAIL'，index_version=''。
-"""
 
 from __future__ import annotations
 
@@ -27,12 +16,10 @@ from app.entities.enums import EntityKind, JobStatus
 from jobs.job_payload import decode as _decode_payload, encode as _encode_payload
 
 MAX_ATTEMPTS = 5
-LEASE_SECONDS = 10 * 60  # 10 分钟 lease
-
+LEASE_SECONDS = 10 * 60
 
 @dataclass(frozen=True)
 class DetailJob:
-    """一条待处理的详情回填任务。"""
 
     id: int
     entity_kind: EntityKind
@@ -42,13 +29,10 @@ class DetailJob:
     attempts: int
     max_attempts: int
     checkpoint_json: str | None = None
-    # 认领时刻即本任务的租约令牌；终态写入用它做围栏。
     claimed_at: datetime | None = None
-
 
 @dataclass(frozen=True)
 class BackfillReport:
-    """回填覆盖率与失败统计。"""
 
     total_jobs: int
     completed: int
@@ -61,7 +45,6 @@ class BackfillReport:
     stale_by_kind: dict[str, int] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, object]:
-        """返回不含敏感错误正文的机器可读报告。"""
         return {
             "totalJobs": self.total_jobs,
             "completed": self.completed,
@@ -74,9 +57,7 @@ class BackfillReport:
             "staleByKind": dict(self.stale_by_kind),
         }
 
-
 class EntityDetailJobRepository:
-    """job 表（type=ENTITY_DETAIL）的读写边界。"""
 
     def __init__(
         self,
@@ -88,12 +69,10 @@ class EntityDetailJobRepository:
         self._session = session
         self._now = now
         self._lease_seconds = lease_seconds
-        # job 状态机只有一份（jobs/queue.py）；回填特有的业务写入留在本类。
         self._queue = JobQueue(session, now=now)
         self._policy = policy_for("ENTITY_DETAIL")
 
     def enqueue(self, entity_kind: EntityKind, entity_id: int, source_id: int) -> None:
-        """幂等入队：已存在则刷新 payload，不重复创建。"""
         self._queue.enqueue_detail(
             self._policy,
             entity_kind=str(entity_kind),
@@ -102,10 +81,6 @@ class EntityDetailJobRepository:
         )
 
     def claim_batch(self, batch_size: int = 5) -> list[DetailJob]:
-        """认领一批待处理任务；过期租约先回收。
-
-        可领谓词保留 `next_retry_at IS NULL`（ADR 0009：本 type 用它表示「解除暂停、立即可领」）。
-        """
         if batch_size < 1:
             return []
         with self._session.begin():
@@ -135,11 +110,6 @@ class EntityDetailJobRepository:
     def mark_completed(
         self, job_id: int, *, source_hash: str, lease_updated_at: datetime | None = None
     ) -> bool:
-        """标记完成并更新实体状态。租约已丢时返回 False 且**不动实体**。
-
-        围栏是本类此前缺的一环：过期 worker 迟到完成会把实体标成 COMPLETE，
-        覆盖掉重新认领它的那一个 worker 的结果。
-        """
         with self._session.begin():
             lease = self._queue.lease(self._policy, job_id=job_id, lease_updated_at=lease_updated_at)
             if not lease.checkpoint(json.dumps({"source_hash": source_hash})):
@@ -168,7 +138,6 @@ class EntityDetailJobRepository:
         error_message: str,
         lease_updated_at: datetime | None = None,
     ) -> bool:
-        """标记失败并设置指数退避重试；超过最大次数则 ABANDONED。"""
         with self._session.begin():
             attempts_left = self._queue.attempts_of(self._policy, job_id)
             if attempts_left is None:
@@ -187,26 +156,22 @@ class EntityDetailJobRepository:
     def save_checkpoint(
         self, job_id: int, checkpoint: dict, *, lease_updated_at: datetime | None = None
     ) -> bool:
-        """保存回填断点（带租约围栏：被回收的 worker 不该续写断点）。"""
         with self._session.begin():
             return self._queue.lease(
                 self._policy, job_id=job_id, lease_updated_at=lease_updated_at
             ).checkpoint(json.dumps(checkpoint))
 
     def pause(self, entity_kind: EntityKind | None = None) -> int:
-        """暂停待办任务（next_retry_at 推到远未来；本 type 的 NULL 表示立即可领）。"""
         return self._queue.pause(
             self._policy, entity_kind=str(entity_kind) if entity_kind is not None else None
         )
 
     def resume(self, entity_kind: EntityKind | None = None) -> int:
-        """恢复暂停的任务：把 next_retry_at 清成 NULL。"""
         return self._queue.resume(
             self._policy, entity_kind=str(entity_kind) if entity_kind is not None else None
         )
 
     def generate_report(self) -> BackfillReport:
-        """生成回填覆盖率与失败原因报告。"""
         counts = self._queue.status_counts(self._policy)
         total = sum(counts.values())
         completed = counts.get("COMPLETED", 0)
@@ -233,19 +198,14 @@ class EntityDetailJobRepository:
             stale_by_kind=stale_by_kind,
         )
 
-
 def compute_source_hash(data: dict) -> str:
-    """计算来源数据的确定性哈希。"""
     canonical = json.dumps(data, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
 
 def _dt(value: datetime) -> datetime:
     return value.replace(microsecond=0)
 
-
 def _sanitize(message: str) -> str:
-    """脱敏错误信息。"""
     message = re.sub(r"[\x00-\x1f\x7f]", " ", message)
     message = re.sub(r"(?i)\bauthorization\s*:\s*bearer\s+[^\s,;]+", "Authorization: Bearer ***", message)
     message = re.sub(r"(?i)\b(?:password|passwd|pwd|token|api[_-]?key)\s*[:=]\s*[^\s,;]+", "***", message)

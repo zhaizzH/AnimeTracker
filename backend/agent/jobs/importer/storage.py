@@ -1,4 +1,3 @@
-"""MinIO 原始资料与封面对象存储边界。"""
 
 from __future__ import annotations
 
@@ -16,7 +15,6 @@ from urllib.parse import urlparse
 import requests
 from minio import Minio
 
-
 logger = logging.getLogger(__name__)
 
 EXT_MAP = {
@@ -24,7 +22,6 @@ EXT_MAP = {
     "image/png": "png",
     "image/webp": "webp",
 }
-
 
 @dataclass(frozen=True)
 class CoverResult:
@@ -34,13 +31,10 @@ class CoverResult:
     status: Literal["STORED", "SOURCE_FALLBACK", "MISSING"]
     checked_at: datetime
 
-
 class ObjectStorageError(RuntimeError):
-    """对象存储失败的安全异常，不携带远端响应内容。"""
-
+    pass
 
 class ObjectStorage:
-    """隔离 MinIO 与封面下载细节，向导入器暴露稳定结果。"""
 
     def __init__(
         self,
@@ -54,8 +48,6 @@ class ObjectStorage:
         self._sleep = sleep
         self._endpoint = self._environment.get("MINIO_ENDPOINT", "localhost:9000")
         self._secure = self._environment.get("MINIO_SECURE", "false").lower() == "true"
-        # 对外访问前缀。SDK 端点（如 127.0.0.1:9000）是内网地址，浏览器无法解析，
-        # 故公开 URL 必须走反向代理前缀；留空则退回端点直连，保持旧行为。
         self._public_base_url = self._environment.get("MINIO_PUBLIC_BASE_URL", "").rstrip("/")
         self._bucket = self._environment.get("MINIO_BUCKET", "anime-tracker")
         self._raw_bucket = self._environment.get("MINIO_RAW_BUCKET", "anime-tracker-private")
@@ -69,7 +61,6 @@ class ObjectStorage:
         )
 
     def put_raw_subject(self, bangumi_id: int, raw: dict) -> str:
-        """将原始 Bangumi 响应以私有、可复现的 gzip JSON 快照写入 MinIO。"""
         object_name = f"raw/bangumi/subjects/{bangumi_id}.json.gz"
         raw_bytes = json.dumps(
             raw, ensure_ascii=False, sort_keys=True, separators=(",", ":")
@@ -93,7 +84,6 @@ class ObjectStorage:
         return object_name
 
     def put_cover(self, bangumi_id: int, source_url: str) -> CoverResult:
-        """转存封面；只有写入并 stat 成功后才暴露公开 MinIO URL。"""
         checked_at = datetime.now(timezone.utc)
         if not source_url:
             return CoverResult("", source_url, None, "MISSING", checked_at)
@@ -168,7 +158,6 @@ class ObjectStorage:
         return f"{proxy}/{source_url}" if proxy else source_url
 
     def _public_url(self, object_name: str) -> str:
-        """封面公开访问地址；配置了对外前缀时不含桶名（前缀已包含），否则退回端点直连。"""
         if self._public_base_url:
             return f"{self._public_base_url}/{object_name}"
         scheme = "https" if self._secure else "http"
@@ -177,9 +166,7 @@ class ObjectStorage:
 
     @property
     def public_base_url(self) -> str:
-        """对外访问前缀，供 QA 反向解析公开 URL；未配置时为空串。"""
         return self._public_base_url
-
 
 def _get_ext_from_url(url: str) -> str | None:
     path = urlparse(url).path.lower()
@@ -187,7 +174,6 @@ def _get_ext_from_url(url: str) -> str | None:
         if path.endswith(ext):
             return ext.lstrip(".")
     return None
-
 
 def _normalized_error_type(error: Exception) -> str:
     return type(error).__name__

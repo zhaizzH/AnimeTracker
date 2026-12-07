@@ -10,18 +10,14 @@ from app.rag.retrieval import AuthorityLookup, RagLookups, RagRetrievalService, 
 from app.rag.query_planner import plan_retrieval_query
 from app.rag.schemas import RetrievalQuery
 
-
 RetrievalMode = Literal["search", "discover", "recommend"]
-
 
 @dataclass
 class RetrieveSubjectsUseCase:
     retrieval: RagRetrievalService
     preference_provider: Any
     business: BusinessGateway
-    #: mode → (已绑定凭据的 api → 检索函数)。键就是三个检索模式，不含 ``lexical``。
     business_search_builders: Mapping[RetrievalMode, Callable[[BusinessApi], AuthorityLookup]]
-    #: 词法检索构造器；与 mode 无关，单独成字段（`RagLookups.lexical`）。
     lexical_builder: Callable[[BusinessApi], AuthorityLookup]
 
     def execute(self, query: RetrievalQuery, *, mode: RetrievalMode, user) -> dict:
@@ -45,7 +41,6 @@ class RetrieveSubjectsUseCase:
         }
 
     def _lookups(self, mode: RetrievalMode, token: str | None) -> RagLookups:
-        """在请求边界绑定一次凭据，检索层不再接触 token。"""
         api = self.business.for_user(token)
         return RagLookups(
             authority=api.batch_subjects,
@@ -91,7 +86,6 @@ class RetrieveSubjectsUseCase:
             "sourceRefs": source_refs,
         }
 
-
 def _parse_datetime(value: Any) -> datetime | None:
     if value is None:
         return None
@@ -100,9 +94,7 @@ def _parse_datetime(value: Any) -> datetime | None:
     except (TypeError, ValueError):
         return None
 
-
 def _source_refs(candidate: RetrievalCandidate, evidence: Mapping[str, Any]) -> list[str]:
-    """只输出 Business 提供的上游来源引用；无证据时保留旧兼容链接。"""
     source_url = evidence.get("sourceUrl") or evidence.get("sourceURL")
     if isinstance(source_url, str) and source_url.strip():
         return [source_url.strip()]

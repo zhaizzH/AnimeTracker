@@ -1,4 +1,3 @@
-"""`navigation_emitter`：纯函数把 NavigationIntent 翻译成 path + label 并发 ui_action（design D3/D4）。"""
 from types import SimpleNamespace
 
 import pytest
@@ -30,7 +29,6 @@ class _Business:
 
     def request(self, method, path, *, params=None, token=None, json_body=None):  # noqa: ANN001, ANN201
         assert method == "GET"
-        # 断言回查打在「intent 里的那个 id」上，不写死 84（否则加用例就得改桩）
         assert path.startswith("/api/client/subjects/"), path
         self.last_path = path
         return self.detail
@@ -111,10 +109,6 @@ def test_open_subject_uses_looked_up_name() -> None:
     assert event.meta["label"] == "「孤独摇滚！」"
 
 def test_open_subject_prefers_chinese_name_for_label() -> None:
-    """浮层提示是中文界面文案：openapi 里 name 是日文/英文名，必须优先 nameCn。
-
-    真机实测过：优先 name 会渲染出「⚡ 已跳转到「メイドインアビス 目覚める神秘」」。
-    """
     event = _single_action(
         {"action": "open_subject", "params": {"subject_id": 72}},
         detail={"id": 72, "name": "メイドインアビス 目覚める神秘", "nameCn": "来自深渊 觉醒的神秘"},
@@ -131,8 +125,6 @@ def test_open_subject_lookup_failure_emits_nothing_but_clears_intent() -> None:
         assert events == []
 
 def test_unknown_action_in_handwritten_state_emits_nothing_but_clears_intent() -> None:
-    """工具已白名单校验，但手写 state 仍可能塞入白名单外 action：不发事件、不残留 intent。"""
-    # 正向基线：同一入口喂合法 action 必须发事件，否则下面的「没发事件」可能只是入口没通
     _, baseline = _run({"action": "open_profile", "params": {}})
     assert [e.type for e in baseline] == [AgentEventType.UI_ACTION]
 

@@ -11,15 +11,6 @@ logger = logging.getLogger(__name__)
 def create_llm(*, provider: str, model: str, temperature: float, api_key: str,
                max_tokens: int, base_url: str | None = None,
                reasoning_effort: str = "high"):
-    """按已解析的 provider 创建供应商客户端。
-
-    目前只有 DeepSeek（官方 OpenAI 兼容端点）。百炼对话模型已移除：百炼的
-    ``enable_thinking`` / ``thinking_budget`` 是 qwen3 专有参数，DeepSeek 用
-    ``reasoning_effort`` + ``extra_body.thinking``，两者不可互换。
-
-    ``reasoning_content`` 由 ``ChatDeepSeek._convert_chunk_to_generation_chunk``
-    自行写入 ``additional_kwargs``，无需额外补丁。
-    """
     if provider != "deepseek":
         raise ValueError(f"不支持的 LLM provider: {provider!r}；仅支持 deepseek")
     deepseek_kwargs: dict = {

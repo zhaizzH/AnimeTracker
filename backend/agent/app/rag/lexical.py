@@ -1,4 +1,3 @@
-"""词法表达式构造：RediSearch 表达式与词条切分（从 retrieval.py 拆出，move-only）。"""
 from __future__ import annotations
 
 import re
@@ -10,7 +9,6 @@ _REDIS_RESERVED = re.compile(r'([,\.<>\{\}\[\}"\':;!@#$%^&*()\-+=~|\\/])')
 _REDIS_TAG_RESERVED = re.compile(r'([\.< >\{\}\[\}"\':;!@#$%^&*()\-+=~|\\/])')
 
 def escape_redis_term(value: str, *, preserve_comma: bool = False) -> str:
-    """兼容旧索引表达式的唯一转义入口；调用方不能提供查询片段。"""
     return (_REDIS_TAG_RESERVED if preserve_comma else _REDIS_RESERVED).sub(r"\\\1", value)
 
 def expressions(query: RetrievalQuery) -> list[str]:

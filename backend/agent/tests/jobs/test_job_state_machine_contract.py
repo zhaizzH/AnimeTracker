@@ -1,18 +1,7 @@
-"""`job` 表状态机的跨类型契约（特征测试）。
-
-目的：在把四个 repository 的 job SQL 收进 `JobQueue` 之前，把三种 type **今天**的语义
-集中钉在一处。前三条记录现状（重构必须原样保留），后两条是已批准的行为变化，
-写成 `xfail(strict=True)`：迁移到位的那个 ticket 必须把它翻成普通用例，
-而不是让它悄悄变绿。
-
-ADR 0009：三种可领谓词**故意不同**（`ENTITY_DETAIL` 保留 `next_retry_at IS NULL`）。
-本文件不试图统一它们。
-"""
 
 from __future__ import annotations
 
 from datetime import datetime
-
 
 from jobs.backfill.repository import EntityDetailJobRepository
 from tests.jobs._sql_stub import StubResult, StubSession
@@ -21,9 +10,7 @@ from jobs.indexer.search_repository import SearchIndexJobRepositoryImpl
 
 _NOW = datetime(2026, 11, 2, 12, 0, 0)
 
-
 def _Session(*, claim_rows=None, update_rowcount=1, single_row=None):
-    """把各条 SQL 的返回值配好；绑定参数与 rowcount 由 StubSession 强制显式。"""
     rows = list(claim_rows or [])
     return StubSession(
         default=StubResult(rowcount=update_rowcount),
@@ -37,12 +24,9 @@ def _Session(*, claim_rows=None, update_rowcount=1, single_row=None):
         },
     )
 
-
 class TestLeasedStatusWord:
-    """三种 type 今天用不同的状态字表示「被认领」。JobQueue 迁移时必须先兼容再统一。"""
 
     def test_rag_index_claims_as_claimed(self):
-        """2026-11-02 起统一为 CLAIMED（旧行仍可能是 RUNNING，靠 claimed_statuses 兼容读取）。"""
         session = _Session(claim_rows=[
             {"id": 1, "entity_id": 42, "index_version": "v1", "content_hash": "h", "attempts": 0},
         ])
@@ -69,9 +53,7 @@ class TestLeasedStatusWord:
 
         assert "'CLAIMED'" in session.writes()[0][0]
 
-
 class TestReclaimRetryStatus:
-    """租约过期回收后回落到哪个状态，三种 type 历史上就不一致，必须显式钉住。"""
 
     def _reclaim_params(self, session, repo_call):
         repo_call()
@@ -96,9 +78,7 @@ class TestReclaimRetryStatus:
         )
         assert params["reclaim_status"] == "PENDING"
 
-
 class TestEntityDetailKeepsNullClaimable:
-    """ADR 0009 点名的刻意差异：backfill 用 `next_retry_at=NULL` 表示「解除暂停、立即可领」。"""
 
     def test_claim_predicate_treats_null_as_claimable(self):
         session = _Session()
@@ -112,41 +92,28 @@ class TestEntityDetailKeepsNullClaimable:
 
         assert "next_retry_at IS NULL" not in session.sql_containing("FOR UPDATE SKIP LOCKED")[0]
 
-
 def test_rag_exhausted_is_abandoned():
-    """`FAILED` 只表示「还有重试配额」；耗尽后必须是 ABANDONED。"""
     session = _Session(update_rowcount=1)
     IndexJobRepository(session, now=lambda: _NOW).mark_retry(
         1, attempts=5, error=RuntimeError("boom"), lease_updated_at=_NOW,
     )
 
     sql, params = session.writes()[0]
-    # 钉住 SQL 真的用了这个参数：只断 params 会被「SQL 仍写 FAILED」骗过。
     assert "status=:exhausted" in sql
     assert params["exhausted"] == "ABANDONED"
 
-
 def test_entity_detail_complete_rejects_stale_lease():
-    """迟到的 worker 不得把已回收的任务标成完成（2026-11-02 起有围栏）。"""
-    # UPDATE 影响 0 行 = 租约已被回收；此时不得再改实体状态。
     session = _Session(update_rowcount=0, single_row={"entity_kind": "PERSON", "entity_id": 7})
     result = EntityDetailJobRepository(session, now=lambda: _NOW).mark_completed(
         1, source_hash="h", lease_updated_at=_NOW
     )
 
     assert result is False
-    # 只断返回值会被「SQL 里根本没有围栏」骗过：必须同时钉住租约令牌进了 WHERE。
     fenced = [params for _, params in session.writes() if "lease_updated_at" in params]
     assert fenced, "终态写入必须带租约令牌"
     assert all(p["lease_updated_at"] == _NOW for p in fenced)
 
-
 class TestNoRawJobSql:
-    """`job` 表的状态机只允许存在于 `jobs/queue.py`。
-
-    第五个 repository 再长出一份状态机，就会重新出现「认领字不同、终态不同、
-    有的有围栏有的没有」的分歧。这条守卫让那次提交直接变红。
-    """
 
     FORBIDDEN = ("FROM job", "UPDATE job", "INSERT INTO job")
 

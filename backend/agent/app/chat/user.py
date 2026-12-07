@@ -1,7 +1,6 @@
 from pydantic import BaseModel
 from typing import Literal
 
-
 class UserInfo(BaseModel):
     user_id: int
     username: str

@@ -1,13 +1,3 @@
-#!/usr/bin/env python3
-"""Bangumi 数据导入器 CLI
-
-Usage:
-    python main.py --mode full
-    python main.py --mode season --key 2026-summer
-    python main.py --mode recent
-    python main.py --mode since --since "2026-01-01"
-    python main.py --mode season --key 2026-summer --workers 5
-"""
 
 import argparse
 import hashlib
@@ -66,16 +56,12 @@ OUTCOME_FAILURE = "failure"
 _progress_lock = threading.Lock()
 _db_lock = threading.Lock()
 
-# ponytail: 模块级单例，避免层层传递
 _object_storage = None
 _start_time = None
 
-# Redis 客户端单例：导入锁 + 进度计数器共用（连接获取同 R4）
 _redis_client = None
 
-# import_record.subject_count 的 Redis 中间计数键；导入终态读出后删除
 _PROGRESS_KEY_TEMPLATE = "animetracker:import:{record_id}:done"
-
 
 def _get_redis():
     global _redis_client
@@ -86,18 +72,14 @@ def _get_redis():
         )
     return _redis_client
 
-
 def _progress_key(record_id: int) -> str:
     return _PROGRESS_KEY_TEMPLATE.format(record_id=record_id)
 
-
 def _incr_done(record_id: int) -> None:
-    """成功导入一条即 INCR 一次；Redis 故障只告警，不影响导入主流程。"""
     try:
         _get_redis().incr(_progress_key(record_id))
     except Exception as e:
         logger.warning("Redis 导入进度计数失败: %s", sanitize_import_error(e))
-
 
 def _clear_done(record_id: int) -> None:
     try:
@@ -105,13 +87,7 @@ def _clear_done(record_id: int) -> None:
     except Exception as e:
         logger.warning("清理 Redis 导入进度计数失败: %s", sanitize_import_error(e))
 
-
 def _read_and_clear_done(record_id: int) -> int | None:
-    """读出累计成功数并删除计数键。
-
-    读取异常时返回 None（而非 0）——调用方需回退到本次运行的内存计数，
-    否则一次成功的导入会被静默记成 `subject_count=0`。
-    """
     key = _progress_key(record_id)
     count: int | None = None
     try:
@@ -122,9 +98,7 @@ def _read_and_clear_done(record_id: int) -> int | None:
     _clear_done(record_id)
     return count
 
-
 def _start_lock_renewer(token: str, every: float = 600.0):
-    """后台守护线程：每 600s 校验 token 并 PEXPIRE 续期；token 丢失即停止。"""
     stop = threading.Event()
 
     def _loop():
@@ -140,9 +114,7 @@ def _start_lock_renewer(token: str, every: float = 600.0):
     thread.start()
     return stop, thread
 
-# jobs/importer launcher 靠这个 PID 文件跨 worker 重启识别仍存活的导入子进程
 PID_FILE = Path(__file__).with_name("importer.pid")
-
 
 def _safe_progress(done: int, total: int | None = None):
     with _progress_lock:
@@ -153,7 +125,6 @@ def _safe_progress(done: int, total: int | None = None):
         else:
             logger.info("  进度: %d 个条目已导入 [%s]", done, _fmt_duration(elapsed))
 
-
 def _fmt_duration(secs: float) -> str:
     m, s = divmod(int(secs), 60)
     h, m = divmod(m, 60)
@@ -161,16 +132,13 @@ def _fmt_duration(secs: float) -> str:
         return f"{h}h{m:02d}m{s:02d}s"
     return f"{m}m{s:02d}s"
 
-
 def _get_object_storage() -> ObjectStorage:
     global _object_storage
     if _object_storage is None:
         _object_storage = ObjectStorage()
     return _object_storage
 
-
 def _import_worker(bangumi_id, resume, access_token, user_agent, engine, import_record_id=None):
-    """Thread worker: 独立 Client + Session 导入单个条目。"""
     client = BangumiClient(access_token=access_token, user_agent=user_agent, request_delay=1.5)
     db = Session(engine)
     try:
@@ -180,9 +148,7 @@ def _import_worker(bangumi_id, resume, access_token, user_agent, engine, import_
     finally:
         db.close()
 
-
 def _stagger(ids, workers):
-    """按线程数交错重排任务，使并发线程起步点均匀分散在任务区间，降低同区段锁竞争导致的死锁。"""
     if workers <= 1 or len(ids) <= workers:
         return ids
     reordered = []
@@ -191,15 +157,10 @@ def _stagger(ids, workers):
     assert len(reordered) == len(ids) and len(set(reordered)) == len(ids), "stagger 重排必须是完整置换"
     return reordered
 
-
 def _run_batch(bangumi_ids, resume, access_token, user_agent,
                host, port, user, password, db_name, max_workers=MAX_WORKERS, base_done=0,
                record_id=None, mode="", resume_checkpoint=None,
                entity_import_record_id=None):
-    """并行导入一批 subject_id，返回成功数。
-
-    base_done: 扫描阶段已发现条数，导入进度从该值继续累加（full 模式页面计数连续）。
-    """
     source_ids = list(bangumi_ids)
     if resume_checkpoint is not None:
         bangumi_ids = _resume_batch_ids(source_ids, resume_checkpoint)
@@ -254,10 +215,8 @@ def _run_batch(bangumi_ids, resume, access_token, user_agent,
             _safe_progress(done - base_done, total)
     return done - base_done
 
-
 def _ids_sha256(ids) -> str:
     return hashlib.sha256(",".join(map(str, ids)).encode()).hexdigest()
-
 
 def _resume_batch_ids(ids, checkpoint: ImportCheckpoint):
     if checkpoint.offset < 0 or checkpoint.offset > len(ids):
@@ -267,7 +226,6 @@ def _resume_batch_ids(ids, checkpoint: ImportCheckpoint):
     if checkpoint.offset and checkpoint.last_subject_id != ids[checkpoint.offset - 1]:
         raise ValueError("导入断点最后条目不匹配")
     return ids[checkpoint.offset:]
-
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Bangumi 数据导入器")
@@ -286,12 +244,10 @@ def parse_args(argv=None):
                         help="仅扫描；不打开数据库，也不写远端存储")
     return parser.parse_args(argv)
 
-
 @dataclass(frozen=True)
 class ImportSummary:
     processed: int
     distribution: dict[str, int]
-
 
 def _sample_bucket(date: str) -> int:
     year = int(date[:4]) if len(date) >= 4 and date[:4].isdigit() else 2020
@@ -303,9 +259,7 @@ def _sample_bucket(date: str) -> int:
         return 2
     return 3
 
-
 def _sample_ids(items, *, limit: int = 500, strata: tuple[int, int, int, int] = SAMPLE_STRATA):
-    """在内存中挑选样本；不足配额按最近年代层补齐。"""
     if limit < 1 or len(strata) != 4 or any(value < 0 for value in strata):
         raise ValueError("采样 limit 与 strata 必须为正数")
     buckets = [[] for _ in strata]
@@ -341,9 +295,7 @@ def _sample_ids(items, *, limit: int = 500, strata: tuple[int, int, int, int] = 
     labels = ("before_1990", "1990_2009", "2010_2019", "2020_plus")
     return selected, dict(zip(labels, map(len, chosen)))
 
-
 def run_sample(client, db, resume=False, *, limit: int = 500, strata: tuple[int, int, int, int] = SAMPLE_STRATA, **kw) -> ImportSummary:
-    """仅供样本门禁；不影响 full 的扫描与导入顺序。"""
     offset = 0
     items = []
     while True:
@@ -356,7 +308,6 @@ def run_sample(client, db, resume=False, *, limit: int = 500, strata: tuple[int,
     ids, distribution = _sample_ids(items, limit=limit, strata=strata)
     return ImportSummary(_run_batch(ids, resume, **kw), distribution)
 
-
 def parse_season_key(key: str):
     parts = key.split("-")
     if len(parts) != 2:
@@ -368,9 +319,7 @@ def parse_season_key(key: str):
     ms, me = season_month_range(season)
     return year, ms, me
 
-
 def import_single_subject(client, db, bangumi_id, resume, *, import_record_id=None):
-    """预取公开资料后，将单条目交给仓储层原子写入。"""
     for _retry in range(5):
         try:
             if resume:
@@ -381,7 +330,7 @@ def import_single_subject(client, db, bangumi_id, resume, *, import_record_id=No
                 if existing:
                     logger.info("  -> 跳过已导入条目 %d", bangumi_id)
                     return OUTCOME_SKIPPED
-                db.rollback()  # 让 write_bundle 自己建立唯一的写事务
+                db.rollback()
 
             logger.info("  -> 获取条目 %d", bangumi_id)
             data = client.get_subject(bangumi_id)
@@ -394,9 +343,6 @@ def import_single_subject(client, db, bangumi_id, resume, *, import_record_id=No
             storage.put_raw_subject(data["id"], data)
             cover = storage.put_cover(data["id"], (data.get("images") or {}).get("large") or "")
 
-            # 关联集合是相互独立的 API 调用。某次调用失败不得阻止核心 Subject 刷新，
-            # 但其旧集合必须保持活动（仓储会收到完整性标记，
-            # 并因此不对其执行 replace-set）。
             persons_complete = True
             try:
                 persons = client.get_subject_persons(bangumi_id)
@@ -425,8 +371,6 @@ def import_single_subject(client, db, bangumi_id, resume, *, import_record_id=No
                 return OUTCOME_SKIPPED
 
             episodes = []
-            # 显式 0 表示"完整来源集为空"。若两个计数字段都缺失，
-            # 则该载荷是部分数据，必须保留旧的剧集记录。
             episode_count_present = any(
                 _is_non_negative_int(data.get(field)) for field in ("eps", "total_episodes")
             )
@@ -445,7 +389,6 @@ def import_single_subject(client, db, bangumi_id, resume, *, import_record_id=No
                     episodes_complete = False
                     logger.warning("  -> 剧集列表获取失败 subject %d，保留旧剧集: %s", bangumi_id, sanitize_import_error(e))
 
-            # 关联条目只保留动画关系；仓储层按本地自然键写入已存在的关联目标。
             anime_relations = []
             relations_complete = True
             try:
@@ -477,7 +420,6 @@ def import_single_subject(client, db, bangumi_id, resume, *, import_record_id=No
                 logger.warning("  -> 关联条目导入失败 subject %d: %s", bangumi_id, sanitize_import_error(e))
                 relations_complete = False
 
-            # 每个主条目及其索引任务均由 repository 的同一事务提交。
             with _db_lock:
                 ImportRepository(db).write_bundle(
                     ImportBundle(
@@ -487,8 +429,6 @@ def import_single_subject(client, db, bangumi_id, resume, *, import_record_id=No
                         tuple(anime_relations),
                         persons=normalized.persons,
                         characters=normalized.characters,
-                        # 字段存在但为 null 表示来源响应不完整，
-                        # 而非权威的空集合。
                         aliases_complete=isinstance(data.get("infobox"), list),
                         tags_complete=isinstance(data.get("tags"), list),
                         meta_tags_complete=isinstance(data.get("meta_tags"), list),
@@ -513,9 +453,7 @@ def import_single_subject(client, db, bangumi_id, resume, *, import_record_id=No
             logger.error("  x subject %d 导入失败: %s", bangumi_id, sanitize_import_error(e))
             return OUTCOME_FAILURE
 
-
 def _full_catalog_ids(client, limit: int | None = None) -> list[int]:
-    """读取 type=2 全目录，保持首次出现顺序并限制实际导入数。"""
     ids = []
     seen = set()
     for subject_id in client.iter_subject_ids(2, limit=100):
@@ -527,20 +465,15 @@ def _full_catalog_ids(client, limit: int | None = None) -> list[int]:
             break
     return ids
 
-
 def run_full(client, db, resume, *, limit: int | None = None, **kw):
     ids = _full_catalog_ids(client, limit)
     imported = _run_batch(ids, resume, base_done=len(ids), **kw)
-    # full 的断点只描述完整目录；追赶批次不覆盖它，也不复用它。
     catchup_kw = dict(kw)
     catchup_kw.pop("record_id", None)
     catchup_kw.pop("mode", None)
     catchup_kw.pop("resume_checkpoint", None)
-    # 补跑批次出于实体血缘归属同一条导入记录，
-    # 但不得覆盖全量目录的检查点/进度计数。
     catchup_kw["entity_import_record_id"] = kw.get("record_id")
     return imported + run_recent(client, db, resume, **catchup_kw)
-
 
 def run_season(client, db, key, resume, **kw):
     year, ms, me = parse_season_key(key)
@@ -564,16 +497,12 @@ def run_season(client, db, key, resume, **kw):
                 break
     return _run_batch(ids, resume, **kw)
 
-
 def run_recent(client, db, resume, **kw):
     logger.info("获取日历...")
     try:
         calendar = client.get_calendar()
     except Exception as e:
         logger.error("日历获取失败: %s", sanitize_import_error(e))
-        # 日历是 recent 模式的扫描来源；失败时不能把“未扫描到条目”
-        # 当作成功，否则 main() 会将 import_record 错误标记为 COMPLETED，
-        # 也会阻断基于 checkpoint/success_count 的 --resume。
         raise RuntimeError("日历获取失败") from e
     seen = set()
     ids = []
@@ -584,7 +513,6 @@ def run_recent(client, db, resume, **kw):
                 seen.add(bid)
                 ids.append(bid)
     return _run_batch(ids, resume, **kw)
-
 
 def run_since(client, db, since_date, resume, **kw):
     since = datetime.strptime(since_date, "%Y-%m-%d")
@@ -616,12 +544,10 @@ def run_since(client, db, since_date, resume, **kw):
                     break
     return _run_batch(ids, resume, **kw)
 
-
 def _dry_run_full(client, limit: int | None) -> int:
     ids = _full_catalog_ids(client, limit)
     logger.info("dry-run full：预计导入 %d 个条目；只读取 Bangumi 目录，不创建 import_record，也不写 MySQL/MinIO/Redis", len(ids))
     return 0
-
 
 def main(argv=None):
     args = parse_args(argv)
@@ -641,11 +567,9 @@ def main(argv=None):
             raise ValueError("dry-run 目前仅支持 full 模式")
         return _dry_run_full(client, args.limit)
     engine = get_engine(db_host, db_port, db_user, db_password, db_name)
-    # 主连接仍用于 import_record 读写；导入锁已迁到 Redis，不再依赖连接被持续检出。
     main_connection = engine.connect()
     db = Session(bind=main_connection)
 
-    # 线程池共享参数
     pool_kw = dict(
         access_token=access_token, user_agent=user_agent,
         host=db_host, port=db_port, user=db_user, password=db_password, db_name=db_name,
@@ -679,9 +603,6 @@ def main(argv=None):
                 record_id,
                 ImportCheckpoint(args.mode, 0, None, hashlib.sha256(b"").hexdigest()),
             )
-        # 计数键无 TTL，只在 finally 删除；被 SIGKILL 会残留。--resume 复用同一
-        # record_id，残留值会被叠加进终态 subject_count。此处已持有导入锁（无其他
-        # importer 在跑），任何既存值都是残留，清零后再开始计数。
         _clear_done(record_id)
         db.commit()
         pool_kw.update(record_id=record_id, mode=args.mode, resume_checkpoint=resume_checkpoint)
@@ -706,9 +627,6 @@ def main(argv=None):
         else:
             raise ValueError(f"未知模式: {args.mode}")
 
-        # 终态以 Redis 累计成功数为准（含 full 追赶批次），读出后立即删键。
-        # Redis 不可用时回退到本次运行的内存计数：run_full 返回
-        # `主批次 + 追赶批次`，与 Redis 计数语义一致。
         redis_count = _read_and_clear_done(record_id)
         if redis_count is None:
             logger.warning("Redis 进度计数不可用，subject_count 回退为本次运行计数 %d", count)
@@ -750,15 +668,10 @@ def main(argv=None):
     log_event("rag.import.completed", jobId=record_id, candidateCount=count, success=True)
     return 0
 
-
 def _validate_summary_items(items: list[object], kind: str) -> None:
-    """在任何 replace-set 执行前拒绝格式错误的成功响应。"""
     for item in items:
         if not isinstance(item, dict):
             raise ValueError(f"{kind} 响应包含无效的摘要")
-        # v0 的 RelatedPerson 载荷是带顶层 ``relation`` 字段的裸 Person 对象。
-        # 同时兼容更旧的嵌套结构；若拒绝文档化的裸结构，
-        # 所有合法的 persons 响应都会被判定为不完整，陈旧演职员信息将永远保留。
         nested_person = item.get("person") if kind == "persons" else None
         entity = nested_person if isinstance(nested_person, dict) else item
         if (
@@ -792,9 +705,7 @@ def _validate_summary_items(items: list[object], kind: str) -> None:
             ):
                 raise ValueError("characters 响应包含无效的演员摘要")
 
-
 def _validate_relation_items(items: list[object]) -> None:
-    """在 replace-set 删除旧边之前拒绝格式错误的关系载荷。"""
     for item in items:
         if (
             not isinstance(item, dict)
@@ -806,14 +717,11 @@ def _validate_relation_items(items: list[object]) -> None:
         ):
             raise ValueError("relations 响应包含无效的关系")
 
-
 def _is_non_negative_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
-
 def _non_negative_int(value: object) -> int:
     return value if _is_non_negative_int(value) else 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

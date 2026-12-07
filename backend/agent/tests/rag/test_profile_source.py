@@ -1,8 +1,3 @@
-"""Subject profile 读投影的契约。
-
-核心不变式：门控（`type=2 AND nsfw=0`）**不得改变 profile 投影**——importer 走不带门控的路径、
-indexer 走带门控的路径，两侧必须算出同一个 `content_hash`，否则 indexer 会把 job 无限重入队。
-"""
 
 from __future__ import annotations
 
@@ -10,7 +5,6 @@ from app.rag.profile import build_subject_profile
 from app.rag.profile_source import SubjectProfileQuery, split_values
 from tests.jobs._sql_stub import StubResult, StubSession
 
-# 一条完整的读投影结果。列名与 _PROFILE_SQL 的别名一一对应。
 ROW = {
     "subject_id": 42,
     "title": "测试番",
@@ -29,9 +23,7 @@ ROW = {
     "nsfw": 0,
 }
 
-
 def _Session(row=ROW, trusted=("可信标签",)):
-    """profile 主查询返回预置行；可信标签查询单独路由。"""
     return StubSession(
         default=StubResult(rows=[row] if row is not None else []),
         responses={
@@ -39,17 +31,13 @@ def _Session(row=ROW, trusted=("可信标签",)):
         },
     )
 
-
 MIN_COUNT = 100
-
 
 def _query(session: _Session) -> SubjectProfileQuery:
     return SubjectProfileQuery(session, trusted_tag_min_count=MIN_COUNT)
 
-
 class TestProfileProjectionIsGateIndependent:
     def test_gate_does_not_change_content_hash(self):
-        """importer 与 indexer 走不同门控，算出的 content_hash 必须相同。"""
         importer_row = _query(_Session()).read(42)
         indexer_row = _query(_Session()).read(42, indexable_only=True)
 
@@ -60,7 +48,6 @@ class TestProfileProjectionIsGateIndependent:
         assert importer_hash == indexer_hash
 
     def test_gate_only_appends_predicate(self):
-        """门控只能往 WHERE 尾巴追加谓词；SQL 主体一旦分叉，两侧就可能漂移。"""
         session = _Session()
         query = _query(session)
         query.read(42)
@@ -72,7 +59,6 @@ class TestProfileProjectionIsGateIndependent:
         assert gated_sql != base_sql
         assert gated_sql.startswith(base_sql), "门控版本必须以基础 SQL 开头，不得另写一份投影"
         assert gated_sql[len(base_sql):] == " AND s.type=2 AND s.nsfw=0"
-
 
 class TestProjectionShape:
     def test_source_maps_every_profile_field(self):
@@ -100,10 +86,8 @@ class TestProjectionShape:
         assert row.meta.nsfw is False
 
     def test_missing_subject_returns_none(self):
-        """读不到不抛错：importer 需要继续导入，indexer 自己决定当缺失实体处理。"""
         assert _query(_Session(row=None)).read(42) is None
         assert _query(_Session(row=None)).read(42, indexable_only=True) is None
-
 
 class TestSplitValues:
     def test_splits_on_newline_and_drops_empty(self):

@@ -1,11 +1,3 @@
-"""按标题设置收藏类型（想看/看过/在看/搁置/抛弃）的预览→确认→写入链路。
-
-复用 09-16 的确定性标题解析（`resolve_candidates` / `finalize_resolution`）与共享收藏状态检查，
-写入经 Business `POST /api/client/collections/{id}/save`。安全边界：
-- 目标类型只能来自受控枚举 1..5，由用户措辞映射；模型不能提交任意 subjectId 或越界类型。
-- 已收藏按用户意图处理，但任何类型变更都必须在预览中可见（ADD/CHANGE），经明确确认才写入，绝不静默覆盖。
-- 已在目标类型且无变化视为 NOOP：不发待确认动作、不写入（避免 /save 409）。
-"""
 
 from __future__ import annotations
 
@@ -30,15 +22,12 @@ from app.rag.use_case import RetrieveSubjectsUseCase
 
 _SET_COLLECTION_TTL_SECONDS = 600
 
-# 收藏类型枚举，与 Business CollectionUpdateDTO 及前端映射一致：1想看 2看过 3在看 4搁置 5抛弃
 CollectionType = Literal[1, 2, 3, 4, 5]
 
 _TYPE_LABELS = {1: "想看", 2: "看过", 3: "在看", 4: "搁置", 5: "抛弃"}
 
-
 def collection_type_label(collection_type: int | None) -> str:
     return _TYPE_LABELS.get(collection_type, "未知")
-
 
 def build_collection_type_preview(
     subject_id: int,
@@ -47,10 +36,6 @@ def build_collection_type_preview(
     user: UserInfo,
     business: BusinessGateway,
 ) -> dict:
-    """生成设置收藏类型预览：ADD（未收藏）/ NOOP（已在目标类型）/ CHANGE（改类型）。
-
-    仅 ADD/CHANGE 发出 SET_COLLECTION_TYPE 待确认动作；NOOP 不发也不写入。
-    """
     state = check_collection_state(subject_id, user, business)
     if state.get("error"):
         return {"error": True, "code": state["data"].get("code"),
@@ -90,9 +75,7 @@ def build_collection_type_preview(
         result["message"] = f"将把《{subject_name}》加入「{collection_type_label(target_type)}」"
     return result
 
-
 class SetCollectionTypePreviewable(PreviewableAction[SetCollectionTypePendingAction]):
-    """设置收藏类型写链路的 execute 差异点：调 /save，按 Business 响应分类清理动作。"""
 
     pending_type = "SET_COLLECTION_TYPE"
 
@@ -110,23 +93,19 @@ class SetCollectionTypePreviewable(PreviewableAction[SetCollectionTypePendingAct
         if isinstance(result, dict) and result.get("error"):
             code = result.get("code")
             if result.get("indeterminate"):
-                # 超时的写可能已生效：保留动作供用户查看，但不宣称可重试。
                 return Keep(), {"error": True, "indeterminate": True,
                                 "message": "写入结果未知，请稍后查看收藏状态"}
             if code is None:
-                # 基础设施错误（可重试）：保留待确认动作，不宣称成功
                 return Keep(), {"error": True, "retryable": True,
                                 "message": result.get("message", "写入失败，请稍后再试")}
             if code == 409:
                 return Clear(), {"state": "ALREADY_COLLECTED", "subjectId": pending.subject_id,
                                  "subjectName": pending.subject_name, "targetType": pending.target_type,
                                  "message": f"《{pending.subject_name}》已在「{collection_type_label(pending.target_type)}」中"}
-            # 404（条目不存在）等确定性失败：清理状态并如实报错
             return Clear(), {"error": True, "code": code, "message": result.get("message", "写入失败")}
         return Clear(), {"state": "SAVED", "action": pending.action, "subjectId": pending.subject_id,
                          "subjectName": pending.subject_name, "targetType": pending.target_type,
                          "currentType": pending.current_type}
-
 
 def build_collection_type_tools(business: BusinessGateway, retrieval: RetrieveSubjectsUseCase):
     action = SetCollectionTypePreviewable(business)
@@ -148,7 +127,6 @@ def build_collection_type_tools(business: BusinessGateway, retrieval: RetrieveSu
         err = require_user(user)
         if err:
             return err
-        # 新的写入解析取代任何陈旧的待确认/待选择状态（只清理本地状态，不改业务数据）。
         emit_pending_action_clear()
         outcome = resolve_candidates(title, subject_id, user, business, retrieval)
         return finalize_resolution(

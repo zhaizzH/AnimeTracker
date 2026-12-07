@@ -1,7 +1,6 @@
 from app.agent.client.rag_tools import _items, build_rag_tools
 from app.chat.user import UserInfo
 
-
 class _UseCase:
     def __init__(self) -> None:
         self.query = None
@@ -9,7 +8,6 @@ class _UseCase:
     def execute(self, query, *, mode, user):
         self.query = (query, mode, user)
         return {"available": True, "reason": "", "items": []}
-
 
 def test_recommend_tool_preserves_structured_filters() -> None:
     use_case = _UseCase()
@@ -36,7 +34,6 @@ def test_recommend_tool_preserves_structured_filters() -> None:
     assert query.score_min == 8.0
     assert query.rating_total_min == 1000
     assert query.air_status == "UPCOMING"
-
 
 def test_rag_unavailable_keeps_reason_for_callers() -> None:
     result = _items({"available": False, "reason": "evidence_unavailable", "items": []})

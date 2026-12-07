@@ -1,8 +1,3 @@
-"""SearchIndexJobRepository 单元测试。
-
-验证 enqueue/claim/complete/fail/tombstone 生命周期，
-包括幂等入队、hash 漂移重置、lease 回收和退避重试。
-"""
 
 from __future__ import annotations
 
@@ -19,28 +14,20 @@ from jobs.indexer.search_repository import (
 )
 from tests.jobs._sql_stub import StubResult, StubSession
 
-
 def _FakeResult(rowcount: int = 1) -> "StubResult":
-    """写语句的预置结果（rowcount 必须显式，StubSession 会强制）。"""
     return StubResult(rowcount=rowcount)
-
 
 def _FakeMappingResult(rows: list[dict]) -> "StubResult":
     return StubResult(rows=list(rows))
 
-
 def _FakeSession(*, responses: dict[str, Any] | None = None) -> "StubSession":
-    """按 SQL 片段路由；未配置的语句返回 rowcount=1（绑定参数仍会被校验）。"""
     return StubSession(responses=responses or {}, default=StubResult(rowcount=1))
 
-
 _NOW = datetime(2026, 9, 3, 12, 0, 0)
-
 
 def _make_repo(**kwargs) -> SearchIndexJobRepositoryImpl:
     session = kwargs.pop("session", _FakeSession())
     return SearchIndexJobRepositoryImpl(session, now=lambda: _NOW, **kwargs)
-
 
 class TestEnqueue:
     def test_new_job_inserts_pending(self):
@@ -108,7 +95,6 @@ class TestEnqueue:
         with pytest.raises(ValueError, match="content_hash"):
             repo.enqueue(EntityKind.SUBJECT, 1, "v1", "")
 
-
 class TestClaimBatch:
     def test_claims_pending_jobs(self):
         rows = [
@@ -159,7 +145,6 @@ class TestClaimBatch:
         select_calls = [(sql, p) for sql, p in session.calls if "LIMIT" in sql and "SELECT" in sql]
         assert select_calls[0][1]["limit"] == 10
 
-
 class TestMarkCompleted:
     def test_marks_completed(self):
         session = _FakeSession(responses={
@@ -174,7 +159,6 @@ class TestMarkCompleted:
         })
         repo = _make_repo(session=session)
         assert repo.mark_completed(1) is False
-
 
 class TestMarkFailed:
     def test_sets_failed_with_retry(self):
@@ -207,7 +191,6 @@ class TestMarkFailed:
         repo = _make_repo(session=session)
         assert repo.mark_failed(1, error_code="X", error_message="y") is False
 
-
 class TestMarkTombstone:
     def test_inserts_tombstone(self):
         session = _FakeSession()
@@ -215,7 +198,6 @@ class TestMarkTombstone:
         repo.mark_tombstone(EntityKind.PERSON, 42, "v2026-09")
         assert any("TOMBSTONE" in sql for sql, _ in session.calls)
         assert any("ON DUPLICATE KEY UPDATE" in sql for sql, _ in session.calls)
-
 
 class TestTombstoneBatch:
     def test_claims_tombstone_jobs(self):
@@ -236,14 +218,7 @@ class TestTombstoneBatch:
         assert len(jobs) == 1
         assert jobs[0].entity_kind == EntityKind.SUBJECT
 
-
 class TestTypeScopeIsolation:
-    """合并成单 `job` 表后，凡是按集合筛选的语句都必须限定 `type='SEARCH_INDEX'`。
-
-    没有 type 条件的 UPDATE/SELECT 会误伤 RAG_INDEX / ENTITY_DETAIL 的任务。
-    `WHERE id=:id` 的语句是安全的——id 只取自本 type 的 claim 结果（见 spec
-    「针对 job 表的每条 SQL 必须带 type= 或 id= 作用域」）。
-    """
 
     def test_claim_predicate_is_scoped(self):
         session = _FakeSession()
@@ -276,7 +251,6 @@ class TestTypeScopeIsolation:
         )
         sql, params = next((s, p) for s, p in session.calls if "SELECT id, content_hash, status" in s)
         assert params["job_type"] == "SEARCH_INDEX"
-
 
 class TestSanitizeMessage:
     def test_strips_control_chars(self):

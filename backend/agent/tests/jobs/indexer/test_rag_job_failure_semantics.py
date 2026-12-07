@@ -1,13 +1,3 @@
-"""IndexJobRepository（`job` 表 `type='RAG_INDEX'`）的失败/claim 语义。
-
-回归背景：三张 job 表合并成单表后，原先用 `status='RETRY'` vs `'FAILED'` 区分
-「可重试 / 终态」的做法被折叠为单一 `FAILED` + `next_retry_at`。若 claim 谓词把
-`next_retry_at IS NULL` 也算作可领，则终态失败（`mark_failed`、退避耗尽的
-`mark_retry`、lease 回收耗尽的 `mark_retry`）会被**无退避地**重试到 `max_attempts`，
-非可重试错误也会白烧 5 次 embedding 配额。
-
-裁决规则：`FAILED` + `next_retry_at IS NULL` = 终态；`FAILED` + 未来时间 = 待重试。
-"""
 
 from __future__ import annotations
 
@@ -18,34 +8,24 @@ from tests.jobs._sql_stub import StubResult, StubSession
 
 _NOW = datetime(2026, 9, 3, 12, 0, 0)
 
-
 def _FakeSession(rows: list[dict] | None = None):
-    """认领语句返回预置行，其余写语句显式 rowcount=1。"""
     claimed = list(rows or [])
     return StubSession(
         default=StubResult(rowcount=1),
         responses={"FOR UPDATE SKIP LOCKED": StubResult(rows=claimed, rowcount=len(claimed))},
     )
 
-
 def _repo(session: _FakeSession) -> IndexJobRepository:
     return IndexJobRepository(session, now=lambda: _NOW)
-
 
 def _claim_sql(session) -> str:
     return session.sql_containing("FOR UPDATE SKIP LOCKED")[0]
 
-
 def _claim_params(session) -> dict:
     return session.sql_containing("FOR UPDATE SKIP LOCKED")[1]
 
-
 class TestTerminalFailureIsNotReclaimable:
     def test_claim_predicate_rejects_null_next_retry_at(self):
-        """claim 谓词不得把 `next_retry_at IS NULL` 当作可领。
-
-        谓词本身由 MySQL 求值，fake session 不会真正过滤，因此这里断言 SQL 形状。
-        """
         session = _FakeSession()
         _repo(session).claim_batch("v1", 10)
 
@@ -56,11 +36,9 @@ class TestTerminalFailureIsNotReclaimable:
         assert "next_retry_at <= :now" in sql
 
     def test_claim_is_scoped_to_rag_index_type(self):
-        """合并后必须按 type 隔离，否则会误领其他队列的任务。"""
         session = _FakeSession()
         _repo(session).claim_batch("v1", 10)
 
-        # type 现在是绑定参数（jobs/queue.py 统一拼 SQL），语义不变：必须锁死在本队列。
         assert _claim_params(session)["job_type"] == "RAG_INDEX"
 
     def test_mark_failed_writes_terminal_null_retry(self):
@@ -70,7 +48,6 @@ class TestTerminalFailureIsNotReclaimable:
         sql, _ = session.calls[-1]
         assert "status='FAILED'" in sql
         assert "next_retry_at=NULL" in sql, "mark_failed 必须写终态（NULL），否则会被立即重领"
-
 
 class TestRetryBackoff:
     def test_mark_retry_schedules_future_retry(self):
@@ -89,18 +66,11 @@ class TestRetryBackoff:
 
         sql, values = session.calls[-1]
         assert "retry_at" not in values, "退避耗尽后不得再排重试时间"
-        # 只断参数值会被「SQL 仍写死 FAILED」的实现骗过：必须同时钉住 SQL 引用了这个参数。
         assert "status=:exhausted" in sql
         assert values["exhausted"] == "ABANDONED", "耗尽后的终态是 ABANDONED，FAILED 只表示还有配额"
 
-
 class TestLeaseRecovery:
     def test_recovered_rows_are_scheduled_due_not_null(self):
-        """过期 lease 回收后，未耗尽的行必须写 `next_retry_at=:now`（非 NULL）才能被重领。
-
-        claim 谓词改成 `next_retry_at <= :now` 之后，回收分支如果再写 NULL，
-        被回收的任务就会永久卡住。耗尽行写 NULL 是终态，由 `attempts < max_attempts` 排除。
-        """
         session = _FakeSession()
         _repo(session).claim_batch("v1", 10)
 
@@ -108,10 +78,8 @@ class TestLeaseRecovery:
         assert "next_retry_at=CASE WHEN attempts >= :max_attempts THEN NULL ELSE :now END" in lease_sql
         assert lease_params["job_type"] == "RAG_INDEX"
 
-
 class TestClaimReturnsDueJobs:
     def test_claimed_row_is_marked_claimed(self):
-        """认领状态字统一为 CLAIMED（旧行可能是 RUNNING，靠 claimed_statuses 兼容读取）。"""
         session = _FakeSession(rows=[{
             "id": 7, "entity_id": 42, "index_version": "v1", "content_hash": "abc", "attempts": 0,
         }])

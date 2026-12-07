@@ -1,8 +1,3 @@
-"""Person/Character 及关系表的领域数据模型。
-
-所有模型为 frozen dataclass，与 docs/database/db-schema.sql 中的列一一对应。
-不使用 ORM declarative base；持久化通过 repository 中的 raw SQL 完成。
-"""
 
 from __future__ import annotations
 
@@ -23,10 +18,8 @@ from app.entities.enums import (
     PersonType,
 )
 
-
 @dataclass(frozen=True)
 class Person:
-    """person 表行映射。"""
 
     id: int
     bangumi_person_id: int
@@ -46,10 +39,8 @@ class Person:
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
-
 @dataclass(frozen=True)
 class Character:
-    """character 表行映射。"""
 
     id: int
     bangumi_character_id: int
@@ -68,10 +59,8 @@ class Character:
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
-
 @dataclass(frozen=True)
 class PersonAlias:
-    """person_alias 表行映射。"""
 
     id: int
     person_id: int
@@ -82,10 +71,8 @@ class PersonAlias:
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
-
 @dataclass(frozen=True)
 class CharacterAlias:
-    """character_alias 表行映射。"""
 
     id: int
     character_id: int
@@ -96,13 +83,8 @@ class CharacterAlias:
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
-
 @dataclass(frozen=True)
 class SubjectPersonCredit:
-    """subject_person_credit 表行映射（主创关系单表）。
-
-    已解析时 person_id 填 FK 且 name 为 None；未解析时 person_id 为 None 且 name 存占位名。
-    """
 
     id: int
     subject_id: int
@@ -116,10 +98,8 @@ class SubjectPersonCredit:
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
-
 @dataclass(frozen=True)
 class SubjectCharacter:
-    """subject_character 表行映射。"""
 
     id: int
     subject_id: int
@@ -130,10 +110,8 @@ class SubjectCharacter:
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
-
 @dataclass(frozen=True)
 class CharacterActor:
-    """character_actor 表行映射。"""
 
     id: int
     subject_id: int
@@ -145,10 +123,8 @@ class CharacterActor:
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
-
 @dataclass(frozen=True)
 class Job:
-    """job 表行映射（统一任务队列）。"""
 
     id: int
     type: JobType

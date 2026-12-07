@@ -1,8 +1,3 @@
-"""检索评测 runner：加载 golden cases，调用检索函数，聚合指标。
-
-runner 不直接依赖 Redis 或 Business API；它接受一个可注入的 retrieve 函数，
-便于在基线测试中使用 mock，在集成测试中使用真实服务。
-"""
 
 from __future__ import annotations
 
@@ -22,33 +17,21 @@ from tests.evals.metrics import (
 )
 from tests.evals.schemas import CaseResult, EvalReport, GoldenCase
 
-
 class RetrieveFn(Protocol):
-    """检索函数协议：接受 query dict，返回按分数降序排列的 subject_id 列表。"""
 
     def __call__(self, query: dict[str, Any]) -> list[int]: ...
 
-
 @dataclass(frozen=True)
 class EvalConfig:
-    """评测运行参数。"""
 
     k: int = 20
     mrr_k: int = 10
     ndcg_k: int = 10
 
-
 def load_golden_cases(path: Path | str | None = None) -> list[GoldenCase]:
-    """从 JSON 文件加载 golden cases；支持带快照元数据的 dataset envelope。"""
     return load_golden_dataset(path)["cases"]
 
-
 def load_golden_dataset(path: Path | str | None = None) -> dict[str, Any]:
-    """加载评测数据集，并保留快照/index 绑定信息。
-
-    兼容早期仅包含数组的自定义测试文件；生产数据集使用
-    ``{"metadata": ..., "cases": [...]}``，以便 gate 工具检查追溯性。
-    """
     if path is None:
         path = Path(__file__).parent / "golden_cases.json"
     else:
@@ -67,14 +50,12 @@ def load_golden_dataset(path: Path | str | None = None) -> dict[str, Any]:
         "cases": [GoldenCase.model_validate(item) for item in raw["cases"]],
     }
 
-
 def evaluate_case(
     case: GoldenCase,
     retrieve: RetrieveFn,
     *,
     config: EvalConfig | None = None,
 ) -> CaseResult:
-    """对单条 golden case 运行检索并计算指标。"""
     cfg = config or EvalConfig()
     retrieved_ids = retrieve(case.query)
 
@@ -105,13 +86,11 @@ def evaluate_case(
         all_must_contain_hit=must_hit,
     )
 
-
 def aggregate_report(
     case_results: list[CaseResult],
     *,
     config: EvalConfig | None = None,
 ) -> EvalReport:
-    """聚合多条 case 结果为整体评测报告。"""
     if not case_results:
         return EvalReport(
             total_cases=0,
@@ -158,14 +137,12 @@ def aggregate_report(
         case_results=case_results,
     )
 
-
 def run_eval(
     retrieve: RetrieveFn,
     *,
     cases: list[GoldenCase] | None = None,
     config: EvalConfig | None = None,
 ) -> EvalReport:
-    """完整评测流程：加载 cases → 逐条评测 → 聚合报告。"""
     if cases is None:
         cases = load_golden_cases()
     cfg = config or EvalConfig()

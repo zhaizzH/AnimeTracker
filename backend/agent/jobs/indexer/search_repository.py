@@ -1,8 +1,3 @@
-"""通用 SEARCH_INDEX 任务仓储实现（统一 job 表）。
-
-支持 SUBJECT/EPISODE/PERSON/CHARACTER 多实体类型的索引任务管理。
-type='SEARCH_INDEX'；embedding 元组与 profile_version 存 payload_json。
-"""
 
 from __future__ import annotations
 
@@ -23,10 +18,8 @@ MAX_ATTEMPTS = 5
 RUNNING_LEASE_SECONDS = 15 * 60
 DEFAULT_LEASE_SECONDS = int(os.getenv("SEARCH_INDEX_LEASE_SECONDS", "300"))
 
-
 @dataclass(frozen=True)
 class ClaimedJob:
-    """认领后的任务快照，包含 lease 标记。"""
 
     id: int
     entity_kind: EntityKind
@@ -41,12 +34,7 @@ class ClaimedJob:
     status: JobStatus
     claimed_at: datetime | None = None
 
-
 class SearchIndexJobRepositoryImpl:
-    """job 表（type=SEARCH_INDEX）的 MySQL 实现。
-
-    遵循 claim/lease/complete/fail/tombstone 生命周期。
-    """
 
     def __init__(
         self,
@@ -58,7 +46,6 @@ class SearchIndexJobRepositoryImpl:
         self._session = session
         self._now = now
         self._lease_session_factory = lease_session_factory
-        # job 状态机只有一份（jobs/queue.py）；本类只做搜索索引特有的投影。
         self._queue = JobQueue(session, now=now)
         self._policy = policy_for("SEARCH_INDEX")
 
@@ -73,7 +60,6 @@ class SearchIndexJobRepositoryImpl:
         embedding_dimensions: int = 1024,
         profile_version: str = "v1",
     ) -> JobStatus:
-        """幂等写入索引任务；hash 未变返回 COMPLETED（不重复入队）。"""
         if not index_version:
             raise ValueError("index_version 不能为空")
         if not content_hash:
@@ -93,13 +79,11 @@ class SearchIndexJobRepositoryImpl:
                 content_hash=content_hash,
                 payload=payload,
             )
-        # 本类对外只有两种结果：已完成（不重复入队）与待办。
         return JobStatus.COMPLETED if result == "COMPLETED" else JobStatus.PENDING
 
     def claim_batch(
         self, batch_size: int, *, index_version: str, lease_seconds: int | None = None
     ) -> list[ClaimedJob]:
-        """认领一批待索引任务，处理过期 lease 恢复。"""
         if batch_size < 1:
             return []
         scope = {"index_version": index_version}
@@ -112,7 +96,6 @@ class SearchIndexJobRepositoryImpl:
         ]
 
     def mark_completed(self, job_id: int, *, claimed_at: datetime | None = None) -> bool:
-        """标记索引完成。`claimed_at=None` 是旧调用方语义：只按状态围栏。"""
         with self._session.begin():
             return self._queue.lease(self._policy, job_id=job_id, lease_updated_at=claimed_at).complete()
 
@@ -125,7 +108,6 @@ class SearchIndexJobRepositoryImpl:
         retry_seconds: int = 0,
         claimed_at: datetime | None = None,
     ) -> bool:
-        """标记失败并设置退避重试；超过最大次数则 ABANDONED。"""
         with self._session.begin():
             attempts_left = self._queue.attempts_of(self._policy, job_id)
             if attempts_left is None:
@@ -140,7 +122,6 @@ class SearchIndexJobRepositoryImpl:
             )
 
     def mark_tombstone(self, entity_kind: EntityKind, entity_id: int, index_version: str) -> None:
-        """实体被删除时产生 tombstone 工作，消费者据此从索引中移除。"""
         with self._session.begin():
             self._queue.tombstone(
                 self._policy,
@@ -161,12 +142,10 @@ class SearchIndexJobRepositoryImpl:
             )
 
     def pending_count(self, index_version: str) -> int:
-        """返回指定版本的待处理任务数量。"""
         with self._session.begin():
             return self._queue.count_pending(self._policy, scope={"index_version": index_version})
 
     def tombstone_batch(self, index_version: str, limit: int = 10) -> list[ClaimedJob]:
-        """认领 tombstone 任务用于从索引中删除文档。"""
         if limit < 1:
             return []
         with self._session.begin():
@@ -196,7 +175,6 @@ def _claimed_job(row, attempts: int, now: datetime) -> ClaimedJob:
     )
 
 def _sanitize_message(message: str) -> str:
-    """移除控制字符和敏感凭据。"""
     result = re.sub(r"[\x00-\x1f\x7f]", " ", message)
     result = re.sub(r"(?i)\bauthorization\s*:\s*bearer\s+[^\s,;]+", "Authorization: Bearer ***", result)
     result = re.sub(r"(?i)\b(?:password|passwd|pwd|token|api[_-]?key)\s*[:=]\s*[^\s,;]+", "***", result)

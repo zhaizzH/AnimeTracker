@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 
-
 @dataclass(frozen=True)
 class CapacityReport:
     sample_count: int
@@ -20,7 +19,6 @@ class CapacityReport:
     def as_dict(self) -> dict[str, object]:
         return asdict(self)
 
-
 def build_capacity_report(
     *,
     sample_bytes: int,
@@ -33,7 +31,6 @@ def build_capacity_report(
         raise ValueError("容量报告参数无效")
     if sample_count == 0:
         return CapacityReport(0, 0, 0, redis_used_memory, available_bytes, 0.0, False)
-    # 向上取整，避免样本大小不能整除时低估全量索引占用。
     bytes_per_document = (sample_bytes + sample_count - 1) // sample_count
     projected_total_bytes = bytes_per_document * catalog_count
     utilization = projected_total_bytes / available_bytes
@@ -46,7 +43,6 @@ def build_capacity_report(
         utilization,
         utilization <= 0.6,
     )
-
 
 def physical_available_memory() -> int:
     if os.name == "nt":
@@ -66,7 +62,6 @@ def physical_available_memory() -> int:
         return int(os.sysconf("SC_AVPHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
     except (AttributeError, ValueError, OSError):
         raise RuntimeError("无法读取物理可用内存") from None
-
 
 def write_report(path: str | Path, report: CapacityReport, **metrics: object) -> None:
     payload = report.as_dict() | metrics

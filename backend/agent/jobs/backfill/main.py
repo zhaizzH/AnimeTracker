@@ -1,11 +1,3 @@
-"""回填 worker CLI 入口。
-
-用法：
-    uv run python -m jobs.backfill.main [--batch-size N] [--max-batches N] [--delay SECONDS]
-    uv run python -m jobs.backfill.main --report
-    uv run python -m jobs.backfill.main --pause
-    uv run python -m jobs.backfill.main --resume
-"""
 
 from __future__ import annotations
 
@@ -23,7 +15,6 @@ from jobs.backfill.repository import EntityDetailJobRepository
 from jobs.backfill.worker import BackfillWorker, DEFAULT_REQUEST_DELAY
 
 logger = logging.getLogger(__name__)
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Person/Character 详情渐进回填")
@@ -87,7 +78,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"已恢复 {count} 条任务")
             return 0
 
-        # 执行回填
         client = BangumiClient(request_delay=args.delay)
         worker = BackfillWorker(
             client=client,
@@ -110,7 +100,6 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         session.close()
         engine.dispose()
-
 
 if __name__ == "__main__":
     sys.exit(main())

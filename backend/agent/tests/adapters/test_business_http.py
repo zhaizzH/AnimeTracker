@@ -1,4 +1,3 @@
-"""adapters.business_http 的测试。"""
 from __future__ import annotations
 
 from unittest.mock import patch, MagicMock
@@ -8,12 +7,10 @@ import httpx
 from app.adapters.business_http import HttpBusinessGateway
 from app.agent.ports import BusinessOutcome
 
-
 def _status_error(status: int, body: dict | None = None) -> httpx.HTTPStatusError:
     request = httpx.Request("GET", "http://localhost:8080/x")
     response = httpx.Response(status, request=request, json=body if body is not None else {})
     return httpx.HTTPStatusError("boom", request=request, response=response)
-
 
 class TestBatchEvidence:
     def test_calls_correct_endpoint(self):
@@ -78,7 +75,6 @@ class TestBatchEvidence:
         assert result.retryable is True
         assert "不可用" in result.message
 
-
 class TestResolveEvidence:
     def test_calls_entity_resolve_endpoint(self):
         gw = HttpBusinessGateway("http://localhost:8080")
@@ -96,7 +92,6 @@ class TestResolveEvidence:
         assert call_args.kwargs["json"] == {"entityType": "PERSON", "ids": [7, 8]}
         assert call_args.kwargs["headers"]["Authorization"] == "Bearer test-token"
 
-
 class TestSaveCollection:
     def test_calls_save_endpoint_with_type_body(self):
         gw = HttpBusinessGateway("http://localhost:8080")
@@ -107,7 +102,6 @@ class TestSaveCollection:
         with patch("httpx.request", return_value=mock_resp) as mock_request:
             result = gw.save_collection(84, collection_type=3, token="test-token")
 
-        # Result<Void> 成功信封无 data，适配器归一化为 None
         assert result.ok is True
         assert result.data is None
         call_args = mock_request.call_args
@@ -127,9 +121,7 @@ class TestSaveCollection:
 
         assert mock_request.call_args.kwargs["json"] == {"type": 2, "rate": 9, "epStatus": 12}
 
-
 class TestOutcomeClassification:
-    """三个 except 各造一个 outcome；写路径的超时必须是 UNKNOWN。"""
 
     def test_success_is_ok(self):
         gw = HttpBusinessGateway("http://localhost:8080")
@@ -201,7 +193,6 @@ class TestOutcomeClassification:
         assert "500" in result.message
 
     def test_save_timeout_is_indeterminate(self):
-        """写超时可能已经生效：不许重试，先读一次状态对账。"""
         gw = HttpBusinessGateway("http://localhost:8080")
 
         with patch("httpx.request", side_effect=httpx.TimeoutException("timeout")):

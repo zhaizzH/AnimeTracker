@@ -1,8 +1,3 @@
-"""turn-bag（本回合已发生的事实）与写入后导航门控。
-
-design D1/D2：门控不能单独读 `state["pending_action"]`——那是回合开始时的 Redis 快照，
-写成功后不更新。必须与 `TurnState.pending_resolved` 联合判断。
-"""
 import pytest
 
 from app.agent.client.actions.previewable import (
@@ -50,21 +45,18 @@ def test_mark_pending_resolved_sets_flag_for_current_turn() -> None:
     assert turn.pending_resolved is True
 
 def test_mark_outside_turn_is_noop() -> None:
-    mark_pending_resolved()  # 不抛异常
+    mark_pending_resolved()
 
     assert get_turn_state() is None
-
-# ---------------------------------------------------------------- 打标点
 
 WRITE_RESPONSE = {"succeeded": [{"subjectId": 84}], "skipped": [], "failed": []}
 
 class _Pending:
     type = "ADD_TO_WISHLIST"
     user_id = 2
-    expires_at = None  # require_confirmed_write: None 表示不过期
+    expires_at = None
 
 class _StubAction(PreviewableAction):
-    """三条写链路共用的骨架替身：只关心基类的打标时序，不关心业务分类。"""
 
     pending_type = "ADD_TO_WISHLIST"
 
@@ -149,8 +141,6 @@ def test_cancel_marks_pending_resolved() -> None:
     assert result == {"cancelled": True}
     assert turn is not None and turn.pending_resolved is True
 
-# ---------------------------------------------------------------- 门控纯函数
-
 class _Typed:
     def __init__(self, ptype: str) -> None:
         self.type = ptype
@@ -161,16 +151,16 @@ UNRESOLVED = TurnState()
 @pytest.mark.parametrize(
     ("ptype", "turn", "allowed"),
     [
-        (None, UNRESOLVED, True),  # 纯导航，无 pending
+        (None, UNRESOLVED, True),
         ("ADD_TO_WISHLIST", UNRESOLVED, False),
-        ("ADD_TO_WISHLIST", RESOLVED, True),  # D1 核心：写成功后放行
+        ("ADD_TO_WISHLIST", RESOLVED, True),
         ("SET_COLLECTION_TYPE", UNRESOLVED, False),
         ("SET_COLLECTION_TYPE", RESOLVED, True),
         ("COLLECTION_PROGRESS_UPDATE", UNRESOLVED, False),
         ("COLLECTION_PROGRESS_UPDATE", RESOLVED, True),
-        ("SUBJECT_RESOLUTION", UNRESOLVED, False),  # 多候选未选完
-        ("SUBJECT_RESOLUTION", RESOLVED, True),  # 选完并确认后不堵死
-        ("SOME_FUTURE_TYPE", UNRESOLVED, True),  # 非写入类 pending 不拦导航
+        ("SUBJECT_RESOLUTION", UNRESOLVED, False),
+        ("SUBJECT_RESOLUTION", RESOLVED, True),
+        ("SOME_FUTURE_TYPE", UNRESOLVED, True),
     ],
 )
 def test_gate_allows_only_when_no_write_pending_or_turn_resolved(
@@ -185,18 +175,11 @@ def test_gate_allows_only_when_no_write_pending_or_turn_resolved(
         assert result is not None and result["error"] is True and result["message"]
 
 def test_gate_rejects_write_pending_when_turn_is_absent() -> None:
-    """无回合上下文（直接单测工具）时对写入类 pending 保守拒绝。"""
     result = _navigation_gate(pending=_Typed("ADD_TO_WISHLIST"), turn=None)
 
     assert result is not None and result["error"] is True
 
 def test_write_pending_types_match_gateway_recommend_set() -> None:
-    """写入门控的拒绝集必须与 gateway 的「确认后强制路由 recommend」集合一致。
-
-    两处字面相同是有意耦合：新增第 4 个写入类 pending 时，只改一处会静默开一个
-    「写入未完成就能导航」的口子（gateway 会路由去执行，门控却不拦）。
-    这条断言让漏改在 CI 就红。
-    """
     from app.agent.client.gateway import RECOMMEND_PENDING_ACTION_TYPES
     from app.agent.client.navigation import WRITE_PENDING_TYPES
 

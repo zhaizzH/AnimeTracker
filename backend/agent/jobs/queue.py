@@ -1,18 +1,3 @@
-"""`job` 表状态机的唯一实现。
-
-背景：四个 repository 各自手写同一套 `PENDING → 认领 → COMPLETED | FAILED(next_retry_at) | 终态`，
-已经在三处产生非刻意分歧（认领状态字、次数耗尽的终态、终态写入有没有租约围栏）。
-
-本模块只做两件事：**状态迁移**与**租约围栏**。业务语义（读什么、写什么文档）留在各 worker。
-
-ADR 0009 的刻意差异必须保留：三种 type 的**可领谓词**不同，`ENTITY_DETAIL` 用
-`next_retry_at IS NULL` 表示「解除暂停、立即可领」，索引类任务把 `NULL` 当终态。
-因此差异写成 `JobPolicy` 上的显式字段，不做「统一谓词」的合并。
-
-调用约定：
-- 所有终态写入都带围栏（`status` + 租约列），返回 `bool` 表示「我是否仍持有这个任务」。
-- 调用方拿到 `False` 就当作丢失租约处理，不得再改实体状态。
-"""
 
 from __future__ import annotations
 
@@ -22,37 +7,24 @@ from typing import Any, Callable
 
 from sqlalchemy import text
 
-
 DEFAULT_MAX_ATTEMPTS = 5
 DEFAULT_LEASE_SECONDS = 15 * 60
 
-
 @dataclass(frozen=True)
 class JobPolicy:
-    """一个 type 与其他 type 真正不同的地方。"""
 
     job_type: str
-    # 认领后写入的状态字。迁移目标统一为 CLAIMED。
     claimed_status: str = "CLAIMED"
-    # 仍然算「被认领」的状态字：过渡期旧行写着 RUNNING，回收与围栏都必须认。
     claimed_statuses: tuple[str, ...] = ("CLAIMED", "RUNNING")
-    # 次数耗尽后的终态。FAILED 只表示「还有重试配额」。
     exhausted_status: str = "ABANDONED"
-    # 租约过期回收后、还有配额时回落到哪个状态。索引类之间历史上就不一致：
-    # RAG_INDEX 写 FAILED（靠 next_retry_at 到期），SEARCH_INDEX 写 PENDING。
     reclaim_retry_status: str = "FAILED"
-    # 租约列名；围栏读它，续租写它。
     lease_column: str = "updated_at"
     lease_seconds: int = DEFAULT_LEASE_SECONDS
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
     lease_expired_message: str = "worker lease expired"
-    # ADR 0009：只有 ENTITY_DETAIL 把 next_retry_at IS NULL 当作「立即可领」。
     null_retry_claimable: bool = False
-    # 索引类任务按 index_version 分域，回填任务不分。
     scoped_by_index_version: bool = True
 
-
-# 每迁移一个 type 就往这里加一行；没有登记的 type 会明确报错而不是静默走错语义。
 POLICIES: dict[str, JobPolicy] = {
     "RAG_INDEX": JobPolicy(
         job_type="RAG_INDEX",
@@ -61,20 +33,16 @@ POLICIES: dict[str, JobPolicy] = {
     "ENTITY_DETAIL": JobPolicy(
         job_type="ENTITY_DETAIL",
         lease_expired_message="backfill worker lease expired",
-        # ADR 0009：只有这一种 type 把 next_retry_at IS NULL 当作「解除暂停、立即可领」。
         null_retry_claimable=True,
-        # 回填不按索引版本分域。
         scoped_by_index_version=False,
     ),
     "SEARCH_INDEX": JobPolicy(
         job_type="SEARCH_INDEX",
         lease_expired_message="search index worker lease expired",
-        # 搜索索引的租约列是 claimed_at（RAG_INDEX 用 updated_at），回收后回到 PENDING。
         lease_column="claimed_at",
         reclaim_retry_status="PENDING",
     ),
 }
-
 
 def policy_for(job_type: str) -> JobPolicy:
     try:
@@ -82,25 +50,19 @@ def policy_for(job_type: str) -> JobPolicy:
     except KeyError:  # pragma: no cover - 迁移期保护
         raise KeyError(f"未登记的 job type: {job_type}（先补 JobPolicy）") from None
 
-
 @dataclass(frozen=True)
 class ClaimedRow:
-    """认领结果。`row` 是 SELECT 出的原始列，worker 自己投影成各自的 dataclass。"""
 
     job_id: int
     attempts: int
     lease_updated_at: datetime
     row: dict[str, Any]
 
-
 class JobQueue:
-    """一个事务边界内的状态机。调用方自己管事务（`with session.begin()`）。"""
 
     def __init__(self, session: Any, *, now: Callable[[], datetime] = datetime.now) -> None:
         self._session = session
         self._now = now
-
-    # ---------------------------------------------------------------- 回收
 
     def reclaim_expired(
         self,
@@ -109,7 +71,6 @@ class JobQueue:
         scope: dict[str, Any] | None = None,
         lease_seconds: int | None = None,
     ) -> int:
-        """把租约过期的认领行改判为待重试；次数耗尽的直接进终态。"""
         now = self._now().replace(microsecond=0)
         sql, params = self._reclaim_sql(
             policy, now=now, scope=scope or {}, lease_seconds=lease_seconds
@@ -147,13 +108,10 @@ class JobQueue:
         )
         return sql, params
 
-    # ---------------------------------------------------------------- 认领
-
     def claim(self, policy: JobPolicy, *, limit: int, scope: dict[str, Any] | None = None) -> list[ClaimedRow]:
         if limit < 1:
             return []
         now = self._now().replace(microsecond=0)
-        # 作用域参数由 _scope_where 产出（含 type 绑定）；漏掉 :job_type 会让 SQLAlchemy 直接报缺参。
         _, scope_params = self._scope_where(policy, scope or {})
         rows = self._session.execute(
             text(self._claim_select_sql(policy, scope or {})),
@@ -182,7 +140,6 @@ class JobQueue:
         return claimed
 
     def _claim_select_sql(self, policy: JobPolicy, scope: dict[str, Any]) -> str:
-        """可领谓词：`next_retry_at IS NULL` 的含义由 policy 决定（ADR 0009）。"""
         where, _ = self._scope_where(policy, scope)
         retry_due = "next_retry_at <= :now"
         if policy.null_retry_claimable:
@@ -202,8 +159,6 @@ class JobQueue:
             params["index_version"] = scope.get("index_version", "")
         return where, params
 
-    # ---------------------------------------------------------------- 入队
-
     def enqueue(
         self,
         policy: JobPolicy,
@@ -214,12 +169,6 @@ class JobQueue:
         content_hash: str,
         payload: str,
     ) -> str:
-        """幂等入队。返回三种语义之一：
-
-        - `COMPLETED`：同 hash 且已索引完成，不必再跑
-        - `UNCHANGED`：同 hash 且已待办/被认领，不必重置（重置会踩掉别人的租约）
-        - `PENDING`：新建或 hash 变化，需要跑
-        """
         now = self._now().replace(microsecond=0)
         existing = self._session.execute(
             text(
@@ -282,7 +231,6 @@ class JobQueue:
         entity_id: int,
         index_version: str,
     ) -> None:
-        """实体被删除时产生 tombstone 工作；重复入队不丢标记。"""
         now = self._now().replace(microsecond=0)
         self._session.execute(
             text(
@@ -307,7 +255,6 @@ class JobQueue:
     def claim_tombstones(
         self, policy: JobPolicy, *, limit: int, scope: dict[str, Any] | None = None
     ) -> list[ClaimedRow]:
-        """认领 tombstone 行。上限 50 与索引认领的 10 不同，是既有约定。"""
         if limit < 1:
             return []
         now = self._now().replace(microsecond=0)
@@ -345,11 +292,6 @@ class JobQueue:
         payload: str,
         preserve_status: bool = False,
     ) -> None:
-        """回填入队（幂等）。
-
-        `preserve_status=True` 时不把已完成/已放弃/正被认领的行重置成 PENDING——
-        导入侧用它会重入队时会保护别人正在跑的任务；回填侧自己的入队只需要刷新 payload。
-        """
         now = self._now().replace(microsecond=0)
         on_duplicate = "ON DUPLICATE KEY UPDATE payload_json=:payload, updated_at=:now"
         if preserve_status:
@@ -376,7 +318,6 @@ class JobQueue:
         )
 
     def pause(self, policy: JobPolicy, *, entity_kind: str | None = None) -> int:
-        """暂停：把待办任务的 next_retry_at 推到远未来，状态仍是 PENDING。"""
         now = self._now().replace(microsecond=0)
         where = "type=:job_type AND status IN ('PENDING', 'FAILED')"
         params: dict[str, Any] = {"job_type": policy.job_type, "far": now + timedelta(days=365), "now": now}
@@ -389,7 +330,6 @@ class JobQueue:
         return int(getattr(result, "rowcount", 0) or 0)
 
     def resume(self, policy: JobPolicy, *, entity_kind: str | None = None) -> int:
-        """恢复：把被推迟的 next_retry_at 清成 NULL —— 对本 type 而言就是「立即可领」。"""
         now = self._now().replace(microsecond=0)
         where = "type=:job_type AND status IN ('PENDING', 'FAILED') AND next_retry_at > :now"
         params: dict[str, Any] = {"job_type": policy.job_type, "now": now}
@@ -404,7 +344,6 @@ class JobQueue:
     def content_hashes(
         self, policy: JobPolicy, *, scope: dict[str, Any] | None = None, entity_kind: str | None = None
     ) -> dict[int, str]:
-        """实体 → 权威 content_hash，供质量报告比对。"""
         where, params = self._scope_where(policy, scope or {})
         if entity_kind is not None:
             where += " AND entity_kind=:entity_kind"
@@ -442,7 +381,6 @@ class JobQueue:
         return str(row["entity_kind"]), int(row["entity_id"])
 
     def attempts_of(self, policy: JobPolicy, job_id: int) -> tuple[int, int] | None:
-        """读一条待判定的任务的重试额度；读不到说明它已不归我（状态已被回收）。"""
         row = self._session.execute(
             text(
                 "SELECT attempts, max_attempts FROM job WHERE id=:id AND type=:job_type "
@@ -455,7 +393,6 @@ class JobQueue:
         return int(row["attempts"]), int(row.get("max_attempts", policy.max_attempts))
 
     def count_pending(self, policy: JobPolicy, *, scope: dict[str, Any] | None = None) -> int:
-        """待处理（含待重试）计数，供 CLI/报告读。"""
         where, params = self._scope_where(policy, scope or {})
         row = self._session.execute(
             text(
@@ -466,15 +403,11 @@ class JobQueue:
         ).mappings().first()
         return int(row["cnt"]) if row else 0
 
-    # ---------------------------------------------------------------- 租约
-
     def lease(self, policy: JobPolicy, *, job_id: int, lease_updated_at: datetime | None) -> Lease:
         return Lease(queue=self, policy=policy, job_id=job_id, lease_updated_at=lease_updated_at)
 
-
 @dataclass
 class Lease:
-    """一次认领的凭据。所有终态写入都必须经过它，`False` 表示租约已丢。"""
 
     queue: JobQueue
     policy: JobPolicy
@@ -485,7 +418,6 @@ class Lease:
         statuses = ", ".join(f"'{status}'" for status in self.policy.claimed_statuses)
         params = {"id": self.job_id, "job_type": self.policy.job_type}
         if self.lease_updated_at is None:
-            # 旧调用方不传令牌：只按状态围栏（保留既有语义，不额外放宽其它条件）。
             return f"AND type=:job_type AND status IN ({statuses})", params
         params["lease_updated_at"] = self.lease_updated_at
         return (
@@ -518,7 +450,6 @@ class Lease:
         )
 
     def checkpoint(self, payload: str) -> bool:
-        """把断点写进 payload_json，供下次续跑。"""
         now = self.queue._now().replace(microsecond=0)
         return self._execute(
             "payload_json=JSON_SET(COALESCE(payload_json, JSON_OBJECT()), "
@@ -527,7 +458,6 @@ class Lease:
         )
 
     def fail(self, *, code: str, message: str) -> bool:
-        """不可重试：终态失败，清掉重试时间。"""
         now = self.queue._now().replace(microsecond=0)
         return self._execute(
             "status='FAILED', last_error_code=:code, last_error_message=:message, "
@@ -544,7 +474,6 @@ class Lease:
         retry_seconds: int | None = None,
         max_attempts: int | None = None,
     ) -> bool:
-        """可重试：还有配额就排到退避时间，配额用完进 `exhausted_status`。"""
         now = self.queue._now().replace(microsecond=0)
         limit = max_attempts if max_attempts is not None else self.policy.max_attempts
         if attempts >= limit:
