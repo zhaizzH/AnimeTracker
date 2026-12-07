@@ -4,327 +4,173 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import org.apache.ibatis.type.Alias;
 import java.time.LocalDateTime;
 
-/**
- * 动漫角色实体（角色/作品内组织）
- * 注意: 类名为 Character，与 java.lang.Character 同名，使用时请通过包名 top.zhaizz.pojo.entity.Character 区分
- */
 @Alias("BangumiCharacter")
 @TableName("character")
 public class Character {
 
-    /** 角色ID */
-    private Long id;                        // 角色ID
+    private Long id;
 
-    /** Bangumi 角色ID */
-    private Integer bangumiCharacterId;     // Bangumi 角色ID
+    private Integer bangumiCharacterId;
 
-    /** 角色类型: CHARACTER=角色, ORGANIZATION=作品内组织 */
-    private String characterType;           // 角色类型: CHARACTER=角色, ORGANIZATION=作品内组织
+    private String characterType;
 
-    /** 名称 */
-    private String name;                    // 名称
+    private String name;
 
-    /** 简介 */
-    private String summary;                 // 简介
+    private String summary;
 
-    /** 完整 infobox JSON 快照 */
-    private String infoboxJson;             // 完整 infobox JSON 快照
+    private String infoboxJson;
 
-    /** 图片URL */
-    private String image;                   // 图片URL
+    private String image;
 
-    /** 原始图片 URL */
-    private String imageSourceUrl;          // 原始图片 URL
+    private String imageSourceUrl;
 
-    /** 图片存储状态: PENDING/STORED/FAILED/ABSENT */
-    private String imageStorageStatus;      // 图片存储状态: PENDING/STORED/FAILED/ABSENT
+    private String imageStorageStatus;
 
-    /** 详情状态: SUMMARY_ONLY/PENDING/COMPLETE/FAILED */
-    private String detailStatus;            // 详情状态: SUMMARY_ONLY/PENDING/COMPLETE/FAILED
+    private String detailStatus;
 
-    /** 来源数据哈希（用于变更检测） */
-    private String sourceHash;              // 来源数据哈希（用于变更检测）
+    private String sourceHash;
 
-    /** 最近成功抓取源详情时间 */
-    private LocalDateTime sourceFetchedAt;  // 最近成功抓取源详情时间
+    private LocalDateTime sourceFetchedAt;
 
-    /** 最近一次发现该实体的 import_record.id */
-    private Long lastSeenImportId;          // 最近一次发现该实体的 import_record.id
+    private Long lastSeenImportId;
 
-    /** 上游是否仍然活跃: 0=已失效, 1=活跃 */
-    private Boolean sourceActive;           // 上游是否仍然活跃: 0=已失效, 1=活跃
+    private Boolean sourceActive;
 
-    /** 创建时间 */
-    private LocalDateTime createdAt;        // 创建时间
+    private LocalDateTime createdAt;
 
-    /** 更新时间 */
-    private LocalDateTime updatedAt;        // 更新时间
+    private LocalDateTime updatedAt;
 
-    /** 创建各字段均为默认值的空实体 */
     public Character() {
     }
 
-    /**
-     * 获取角色ID
-     * @return 角色ID；未持久化或未提供时为 {@code null}
-     */
     public Long getId() {
         return this.id;
     }
 
-    /**
-     * 获取Bangumi 角色ID
-     * @return Bangumi 角色ID；未持久化或未提供时为 {@code null}
-     */
     public Integer getBangumiCharacterId() {
         return this.bangumiCharacterId;
     }
 
-    /**
-     * 获取角色类型: CHARACTER=角色, ORGANIZATION=作品内组织
-     * @return 角色类型: CHARACTER=角色, ORGANIZATION=作品内组织；未持久化或未提供时为 {@code null}
-     */
     public String getCharacterType() {
         return this.characterType;
     }
 
-    /**
-     * 获取名称
-     * @return 名称；未持久化或未提供时为 {@code null}
-     */
     public String getName() {
         return this.name;
     }
 
-    /**
-     * 获取简介
-     * @return 简介；未持久化或未提供时为 {@code null}
-     */
     public String getSummary() {
         return this.summary;
     }
 
-    /**
-     * 获取完整 infobox JSON 快照
-     * @return 完整 infobox JSON 快照；未持久化或未提供时为 {@code null}
-     */
     public String getInfoboxJson() {
         return this.infoboxJson;
     }
 
-    /**
-     * 获取图片URL
-     * @return 图片URL；未持久化或未提供时为 {@code null}
-     */
     public String getImage() {
         return this.image;
     }
 
-    /**
-     * 获取原始图片 URL
-     * @return 原始图片 URL；未持久化或未提供时为 {@code null}
-     */
     public String getImageSourceUrl() {
         return this.imageSourceUrl;
     }
 
-    /**
-     * 获取图片存储状态: PENDING/STORED/FAILED/ABSENT
-     * @return 图片存储状态: PENDING/STORED/FAILED/ABSENT；未持久化或未提供时为 {@code null}
-     */
     public String getImageStorageStatus() {
         return this.imageStorageStatus;
     }
 
-    /**
-     * 获取详情状态: SUMMARY_ONLY/PENDING/COMPLETE/FAILED
-     * @return 详情状态: SUMMARY_ONLY/PENDING/COMPLETE/FAILED；未持久化或未提供时为 {@code null}
-     */
     public String getDetailStatus() {
         return this.detailStatus;
     }
 
-    /**
-     * 获取来源数据哈希（用于变更检测）
-     * @return 来源数据哈希（用于变更检测）；未持久化或未提供时为 {@code null}
-     */
     public String getSourceHash() {
         return this.sourceHash;
     }
 
-    /**
-     * 获取最近成功抓取源详情时间
-     * @return 最近成功抓取源详情时间；未持久化或未提供时为 {@code null}
-     */
     public LocalDateTime getSourceFetchedAt() {
         return this.sourceFetchedAt;
     }
 
-    /**
-     * 获取最近一次发现该实体的 import_record.id
-     * @return 最近一次发现该实体的 import_record.id；未持久化或未提供时为 {@code null}
-     */
     public Long getLastSeenImportId() {
         return this.lastSeenImportId;
     }
 
-    /**
-     * 获取上游是否仍然活跃: 0=已失效, 1=活跃
-     * @return 上游是否仍然活跃: 0=已失效, 1=活跃；未持久化或未提供时为 {@code null}
-     */
     public Boolean getSourceActive() {
         return this.sourceActive;
     }
 
-    /**
-     * 获取创建时间
-     * @return 创建时间；未持久化或未提供时为 {@code null}
-     */
     public LocalDateTime getCreatedAt() {
         return this.createdAt;
     }
 
-    /**
-     * 获取更新时间
-     * @return 更新时间；未持久化或未提供时为 {@code null}
-     */
     public LocalDateTime getUpdatedAt() {
         return this.updatedAt;
     }
 
-    /**
-     * 替换角色ID
-     * @param id 角色ID，可为 {@code null}
-     */
     public void setId(final Long id) {
         this.id = id;
     }
 
-    /**
-     * 替换Bangumi 角色ID
-     * @param bangumiCharacterId Bangumi 角色ID，可为 {@code null}
-     */
     public void setBangumiCharacterId(final Integer bangumiCharacterId) {
         this.bangumiCharacterId = bangumiCharacterId;
     }
 
-    /**
-     * 替换角色类型: CHARACTER=角色, ORGANIZATION=作品内组织
-     * @param characterType 角色类型: CHARACTER=角色, ORGANIZATION=作品内组织，可为 {@code null}
-     */
     public void setCharacterType(final String characterType) {
         this.characterType = characterType;
     }
 
-    /**
-     * 替换名称
-     * @param name 名称，可为 {@code null}
-     */
     public void setName(final String name) {
         this.name = name;
     }
 
-    /**
-     * 替换简介
-     * @param summary 简介，可为 {@code null}
-     */
     public void setSummary(final String summary) {
         this.summary = summary;
     }
 
-    /**
-     * 替换完整 infobox JSON 快照
-     * @param infoboxJson 完整 infobox JSON 快照，可为 {@code null}
-     */
     public void setInfoboxJson(final String infoboxJson) {
         this.infoboxJson = infoboxJson;
     }
 
-    /**
-     * 替换图片URL
-     * @param image 图片URL，可为 {@code null}
-     */
     public void setImage(final String image) {
         this.image = image;
     }
 
-    /**
-     * 替换原始图片 URL
-     * @param imageSourceUrl 原始图片 URL，可为 {@code null}
-     */
     public void setImageSourceUrl(final String imageSourceUrl) {
         this.imageSourceUrl = imageSourceUrl;
     }
 
-    /**
-     * 替换图片存储状态: PENDING/STORED/FAILED/ABSENT
-     * @param imageStorageStatus 图片存储状态: PENDING/STORED/FAILED/ABSENT，可为 {@code null}
-     */
     public void setImageStorageStatus(final String imageStorageStatus) {
         this.imageStorageStatus = imageStorageStatus;
     }
 
-    /**
-     * 替换详情状态: SUMMARY_ONLY/PENDING/COMPLETE/FAILED
-     * @param detailStatus 详情状态: SUMMARY_ONLY/PENDING/COMPLETE/FAILED，可为 {@code null}
-     */
     public void setDetailStatus(final String detailStatus) {
         this.detailStatus = detailStatus;
     }
 
-    /**
-     * 替换来源数据哈希（用于变更检测）
-     * @param sourceHash 来源数据哈希（用于变更检测），可为 {@code null}
-     */
     public void setSourceHash(final String sourceHash) {
         this.sourceHash = sourceHash;
     }
 
-    /**
-     * 替换最近成功抓取源详情时间
-     * @param sourceFetchedAt 最近成功抓取源详情时间，可为 {@code null}
-     */
     public void setSourceFetchedAt(final LocalDateTime sourceFetchedAt) {
         this.sourceFetchedAt = sourceFetchedAt;
     }
 
-    /**
-     * 替换最近一次发现该实体的 import_record.id
-     * @param lastSeenImportId 最近一次发现该实体的 import_record.id，可为 {@code null}
-     */
     public void setLastSeenImportId(final Long lastSeenImportId) {
         this.lastSeenImportId = lastSeenImportId;
     }
 
-    /**
-     * 替换上游是否仍然活跃: 0=已失效, 1=活跃
-     * @param sourceActive 上游是否仍然活跃: 0=已失效, 1=活跃，可为 {@code null}
-     */
     public void setSourceActive(final Boolean sourceActive) {
         this.sourceActive = sourceActive;
     }
 
-    /**
-     * 替换创建时间
-     * @param createdAt 创建时间，可为 {@code null}
-     */
     public void setCreatedAt(final LocalDateTime createdAt) {
         this.createdAt = createdAt;
     }
 
-    /**
-     * 替换更新时间
-     * @param updatedAt 更新时间，可为 {@code null}
-     */
     public void setUpdatedAt(final LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
     }
 
-    /**
-     * 判断与另一对象是否相等，比较本类全部字段
-     * @param o 待比较的对象
-     * @return 类型与全部字段均相等时为 {@code true}
-     */
     @Override
     public boolean equals(final Object o) {
         if (o == this) return true;
@@ -382,19 +228,10 @@ public class Character {
         return true;
     }
 
-    /**
-     * 判断另一对象是否可参与相等比较
-     * @param other 待比较的对象
-     * @return 与当前类型兼容时为 {@code true}
-     */
     protected boolean canEqual(final Object other) {
         return other instanceof Character;
     }
 
-    /**
-     * 基于本类全部字段计算哈希值
-     * @return 与 {@link #equals(Object)} 一致的哈希值
-     */
     @Override
     public int hashCode() {
         final int PRIME = 59;
@@ -434,10 +271,6 @@ public class Character {
         return result;
     }
 
-    /**
-     * 返回包含本类全部字段的字符串表示
-     * @return 字段名与取值的文本
-     */
     @Override
     public String toString() {
         return "Character(id=" + this.getId() + ", bangumiCharacterId=" + this.getBangumiCharacterId() + ", characterType=" + this.getCharacterType() + ", name=" + this.getName() + ", summary=" + this.getSummary() + ", infoboxJson=" + this.getInfoboxJson() + ", image=" + this.getImage() + ", imageSourceUrl=" + this.getImageSourceUrl() + ", imageStorageStatus=" + this.getImageStorageStatus() + ", detailStatus=" + this.getDetailStatus() + ", sourceHash=" + this.getSourceHash() + ", sourceFetchedAt=" + this.getSourceFetchedAt() + ", lastSeenImportId=" + this.getLastSeenImportId() + ", sourceActive=" + this.getSourceActive() + ", createdAt=" + this.getCreatedAt() + ", updatedAt=" + this.getUpdatedAt() + ")";
