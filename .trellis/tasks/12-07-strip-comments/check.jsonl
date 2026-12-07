@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/guides/review-bar.md", "reason": "验收判据：可见物必须观测、未复现不报、断言要能杀变异"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "检查删完后的规范内部一致性（Javadoc 一节整节已删）"}

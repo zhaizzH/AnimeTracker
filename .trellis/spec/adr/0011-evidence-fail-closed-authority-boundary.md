@@ -12,7 +12,7 @@
 
 ## 决策
 
-Evidence 是数据进入 Agent 上下文前的**最终权威边界**。一旦出现超时、错误、缺项，或命中非法 / inactive / NSFW / 重复 subjectId，**整批 fail-closed**：返回 `available=false` + 空候选，**绝不静默降级**取部分结果。代码注释明确「部分失败或整体失败的响应绝不能静默回退」。
+Evidence 是数据进入 Agent 上下文前的**最终权威边界**。一旦出现超时、错误、缺项，或命中非法 / inactive / NSFW / 重复 subjectId，**整批 fail-closed**：返回 `available=false` + 空候选，**绝不静默降级**取部分结果 —— 部分失败或整体失败的响应绝不能静默回退到只看成功的那些条目。
 
 ## 备选方案
 

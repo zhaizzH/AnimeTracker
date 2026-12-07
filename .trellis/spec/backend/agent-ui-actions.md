@@ -100,7 +100,7 @@ Command(update={
 | `open_collections` | `tab?` `page?` | `/my-collections?...` |
 | `open_profile` | 无 | `/profile` |
 
-**前置改造（阻塞项）**：`frontend/client/src/pages/AnimeIndex.tsx` 的 `sort` / `order` / `year` / `weekday` 当前是 `useState`，只有 `q` / `tag` / `page` 在 `useSearchParams`。**URL 表达不出年份筛选**，`open_anime_index(year=2022)` 无法实现。必须先把这四个字段归一化到 URL——与 `Schedule.tsx`、`MyCollections.tsx` 既有做法对齐，也落实该文件注释里已写的「以 URL 为唯一来源」原则。
+**前置改造（阻塞项）**：`frontend/client/src/pages/AnimeIndex.tsx` 的 `sort` / `order` / `year` / `weekday` 当前是 `useState`，只有 `q` / `tag` / `page` 在 `useSearchParams`。**URL 表达不出年份筛选**，`open_anime_index(year=2022)` 无法实现。必须先把这四个字段归一化到 URL——与 `Schedule.tsx`、`MyCollections.tsx` 既有做法对齐，落实「以 URL 为唯一来源」原则。
 
 **不做自由 path**：模型可拼出 `/admin`、`javascript:` 或错误 path 导致白屏。枚举让服务端独占 URL 知识，与 `RetrievalQuery` 用 Pydantic 卡字段边界同理。
 

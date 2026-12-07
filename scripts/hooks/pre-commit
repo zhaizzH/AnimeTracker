@@ -64,4 +64,21 @@ if [ -n "$staged_fe" ]; then
   fi
 fi
 
+# 5) Java 注释守卫：暂存文件里不得出现 Javadoc。
+# ADR 0023 决定不写代码注释（只保留运行时必需的四类，Java 侧一类都不涉及）。
+# 没有这一段时，新写的 /** */ 要等人 review 才发现，而规范会随时间腐化——
+# 2026-10-04 check_javadoc.py 退役后，规范仍写着"仍然有效"，就是这么腐化的。
+staged_jd=$(printf '%s\n' "$staged" | grep -E '^backend/business/.*\.java$' | head -50)
+if [ -n "$staged_jd" ]; then
+  offenders=$(printf '%s\n' "$staged_jd" | while read -r f; do
+    [ -f "$f" ] && grep -l -- '/\*\*' "$f"
+  done | head -5)
+  if [ -n "$offenders" ]; then
+    echo "pre-commit 拒绝：Java 文件含 Javadoc（ADR 0023 不写代码注释）：" >&2
+    printf '  %s\n' $offenders >&2
+    echo "把这些 /** */ 删掉，或把设计意图写进 .trellis/spec/。" >&2
+    exit 1
+  fi
+fi
+
 exit 0

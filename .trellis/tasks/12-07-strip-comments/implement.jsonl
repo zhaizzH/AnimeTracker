@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Javadoc 规范原文，本任务要整节删除；同时含注释真实性与审查要求"}
+{"file": ".trellis/spec/backend/index.md", "reason": "含 2 处 Javadoc 引用，需同步清理"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "含 1 处 Javadoc 引用，需同步清理"}
+{"file": ".trellis/spec/adr/0011-evidence-fail-closed-authority-boundary.md", "reason": "引用代码注释作为权威来源，删注释后变悬空，需改写"}
+{"file": ".trellis/spec/backend/agent-ui-actions.md", "reason": "引用 AnimeIndex.tsx 注释里的原则，删注释后变悬空，需改写"}
+{"file": ".trellis/spec/adr/0022-ui-primitives-hoisted-to-shared.md", "reason": "本会话刚写的 ADR，含 input-group.tsx 的 eslint-disable 块注释，属保留清单"}

@@ -88,7 +88,7 @@ business/
 - `import` 是 Java 关键字，故导入相关包统一命名为 `imprt`。
 - 命名后缀：入参/请求体 `XxxDTO`、列表/查询筛选 `XxxQueryDTO`、出参 `XxxVO`；DTO 约束注解一律带中文 `message`。
 
-> pojo 模块要求所有字段都加 Javadoc 注释，entity 按 `docs/database/db-schema.sql` 描述撰写，详见 [`../../.trellis/spec/backend/quality-guidelines.md`](../../.trellis/spec/backend/quality-guidelines.md)。
+> 本仓库不写 Javadoc 与解释性注释，详见 [`../../.trellis/spec/backend/quality-guidelines.md`](../../.trellis/spec/backend/quality-guidelines.md#代码注释)。
 
 ## 分层约定
 

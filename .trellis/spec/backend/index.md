@@ -23,7 +23,7 @@
 | [RAG 检索与版本发布](./rag-retrieval-contract.md) | 检索、发布 gate、灰度、回滚与 Evidence 边界 |
 | [Agent↔Business 契约测试](./contract-tests.md) | 契约套件范围与运行、调用点/请求字段断言、SSE 与 pending-action 的 wire 契约、无法自动校验的边界 |
 | [错误、日志与可观测性](./error-handling.md) | 异常适配、统一响应、操作日志模块、追踪与隐私 |
-| [质量与 Javadoc](./quality-guidelines.md) | 测试门禁、审查、Java 声明全覆盖、注释篇幅与 pojo 字段契约、AST/doclint 检查 |
+| [质量与代码注释](./quality-guidelines.md) | 测试门禁、审查、代码注释约定（不写解释性注释，仅保留运行时必需的四类） |
 
 ## 不可破坏的系统约束
 
@@ -48,7 +48,7 @@ uv run pytest
 CI 执行哪些步骤、各用什么版本，一律以 [`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml) 为唯一来源，本节不复述——本行曾因手写 CI 现状而与实际不一致。`contract drift (agent <-> openapi)` 这一步（`uv run pytest tests/contracts -q`）证明 Agent 侧出站调用的 method/path/请求字段与 `docs/spec/openapi.yaml` 一致，偏离即红；`clean test` 与前端 build 属于相应变更的提交前/交付前验证。Python 已包含 importer/indexer/backfill/scheduler、RAG、适配器、eval、Agent Prompt 与契约测试。测试通过数不写入 spec，见 [质量门禁](./quality-guidelines.md#当前测试基线)。
 
 - Business reactor 包含 `common`、`pojo`、`infrastructure`、`auth`、`log`、`agent`、`client`、`admin`、`app` 九个 Maven 模块；模块上限和实际职责以 [目录与依赖边界](./directory-structure.md) 及 `ArchitectureBoundaryTest` 为准
-- `check_javadoc.py` 自动化检查器已随提交 `721d5c71`（2026-10-04）删除；Javadoc 规范仍有效，恢复前以人工审查为准，详见 [质量门禁](./quality-guidelines.md#声明与语法检查java-自动化检查器已退役python-用-ruff)
+- 代码注释约定见 [质量门禁](./quality-guidelines.md#代码注释)；`scripts/hooks/pre-commit` 会拒绝仍含 `/**` 的 Java 暂存文件。
 - `app/rag` 已于 2026-10-05 按管线阶段拆分（提交 `08799fdb`），详见 [app/rag 模块结构](./directory-structure.md#apprag-模块结构2026-10-05提交-08799fdb)
 
 ## 合并前路径对照
