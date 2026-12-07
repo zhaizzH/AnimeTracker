@@ -10,7 +10,6 @@ import { NavUser } from '@/components/nav-user';
 import { ThemeSwitcher } from '@/components/theme-switcher';
 import { toastError } from '@/lib/toast';
 
-// 对话页是全高布局（页面自持 calc(100vh-120px)），页脚进入会撑出滚动条，故排除。
 const FOOTERLESS_PATHS = new Set(['/agent-chat']);
 
 export function AdminLayout() {

@@ -26,7 +26,6 @@ const resolveConflict = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const toastWarning = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/toast', () => ({ toastWarning, toastError: vi.fn(), toastSuccess: vi.fn() }));
 
-// 只换掉 useAgentChat 与 API 尽头：useConflictPanel 用真的——这条接缝要验的正是「规则真的连到了面板」。
 vi.mock('@shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@shared')>();
   return {
@@ -47,7 +46,6 @@ function renderChat(over: Partial<ChatState> = {}) {
   return render(<AgentChat />);
 }
 
-/** 后端 409 的原文：未发出的文本留在选择态里，由 UI 恢复进输入框。 */
 const CONFLICT: ChatState['conflict'] = { activeRunId: 'run-active', status: 'running', capabilities: ['interrupt'], text: '被打断的问题' };
 
 beforeEach(() => vi.clearAllMocks());
@@ -91,7 +89,6 @@ describe('AgentChat', () => {
     const input = screen.getByLabelText('输入消息');
     await u.type(input, 'ni');
 
-    // 中文输入法选词时的回车：isComposing 为 true，不能当作发送
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     expect(send).not.toHaveBeenCalled();
 
@@ -116,7 +113,6 @@ describe('AgentChat', () => {
     expect(screen.getByText('推理中')).not.toBeNull();
     expect(screen.getByRole('button', { name: '思考过程' })).toHaveAttribute('aria-expanded', 'true');
 
-    // 流式结束
     chatState.current = { ...chatState.current!, streaming: false };
     rerender(<AgentChat />);
 
@@ -134,7 +130,6 @@ describe('AgentChat', () => {
     await u.click(screen.getByText('会话一'));
     expect(select).toHaveBeenCalledWith('1');
 
-    // 仅激活会话显示删除按钮；点击不应触发 select
     const del = screen.getByRole('button', { name: '删' });
     select.mockClear();
     await u.click(del);
@@ -172,7 +167,6 @@ describe('AgentChat', () => {
     const input = () => screen.getByLabelText('输入消息');
     await waitFor(() => expect(input()).toHaveValue('被打断的问题'));
 
-    // 等待/取消：原文留在输入框（用户可能还要改）
     await u.click(screen.getByRole('button', { name: '等待' }));
     expect(resolveConflict).toHaveBeenLastCalledWith('wait');
     expect(input()).toHaveValue('被打断的问题');
@@ -181,7 +175,6 @@ describe('AgentChat', () => {
     expect(resolveConflict).toHaveBeenLastCalledWith('cancel');
     expect(input()).toHaveValue('被打断的问题');
 
-    // 停止并发送：原文已重发，输入框清空
     await u.click(screen.getByRole('button', { name: '停止并发送' }));
     expect(resolveConflict).toHaveBeenLastCalledWith('interrupt');
     await waitFor(() => expect(input()).toHaveValue(''));
@@ -199,7 +192,7 @@ describe('AgentChat', () => {
 
     const btn = screen.getByRole('button', { name: '停止并发送' });
     expect(btn).toBeDisabled();
-    // title 挂在外层 span：disabled 的 button 不派发 hover，提示要由 span 承载
+
     expect(btn.closest('span')).toHaveAttribute('title', '当前无法打断');
   });
 

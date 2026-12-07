@@ -11,10 +11,10 @@ interface Props {
 }
 
 export function SubjectGrid({ items, loading, emptyText = '暂无数据', total, page, size, onPageChange }: Props) {
-  // 卡片 → 详情的过渡策略（预取 + 缓存判据）留在 client 侧，shared 只负责触发时机。
+
   const transition = useSubjectCardTransition();
   if (loading) {
-    // 卡片形状骨架：与加载后布局一致，消除「窄→宽」跳动
+
     const count = size && size > 0 ? Math.min(size, 12) : 12;
     return (
       <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5">

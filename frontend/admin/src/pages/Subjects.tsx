@@ -46,7 +46,7 @@ import { toastError, toastSuccess } from '@/lib/toast';
 type SubjectFilters = { q?: string; tag?: string[]; scoreMin?: number; scoreMax?: number; year?: number; weekday?: number };
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const ALL = '__all__';
-// 折叠时按热度展示的标签数，其余收入“展开全部”（与 client /anime 索引页一致）
+
 const TAG_LIMIT = 12;
 
 type FormState = {
@@ -56,7 +56,6 @@ type FormState = {
 
 const EMPTY_FORM: FormState = { name: '', type: '2' };
 
-/** 数值输入统一收窄：空串 → undefined，避免 NaN 进入请求体。 */
 const toNumber = (v: string | undefined) => (v === undefined || v === '' ? undefined : Number(v));
 
 export default function Subjects() {
@@ -64,7 +63,7 @@ export default function Subjects() {
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState<SubjectFilters>({});
   const setFilter = (patch: Partial<SubjectFilters>) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); };
-  // 关键词与评分区间保留输入态字符串：受控于 filters 会把 “0.” 这类中间态抹成 “0”，无法继续输入小数
+
   const [keyword, setKeyword] = useState('');
   const [scoreMin, setScoreMin] = useState('');
   const [scoreMax, setScoreMax] = useState('');
@@ -74,7 +73,7 @@ export default function Subjects() {
   const [formError, setFormError] = useState('');
   const { data: tags } = useQuery({ queryKey: ['tags'], queryFn: tagsApi.list, staleTime: 60_000 });
   const { data: years } = useQuery({ queryKey: ['subject-years'], queryFn: subjectsApi.years, staleTime: 60_000 });
-  // 展开与标签搜索只是视图状态，不进请求参数；已选标签始终置顶，避免冷门标签被折叠隐藏
+
   const [tagsExpanded, setTagsExpanded] = useState(false);
   const [tagQuery, setTagQuery] = useState('');
   const selectedTags = useMemo(() => filters.tag ?? [], [filters.tag]);
@@ -85,12 +84,12 @@ export default function Subjects() {
     if (!tags) return [];
     const kw = tagQuery.trim();
     const pinned = tags.filter((t) => selectedTags.includes(t.name));
-    // 搜索时全量匹配而不截断，否则想找的标签可能被 Top-N 挡在结果外
+
     const rest = tags.filter((t) => !selectedTags.includes(t.name) && (!kw || t.name.includes(kw)));
     if (searchingTags || tagsExpanded) return [...pinned, ...rest];
     return [...pinned, ...rest.sort((a, b) => b.count - a.count).slice(0, TAG_LIMIT)];
   }, [tags, tagsExpanded, selectedTags, tagQuery, searchingTags]);
-  // 搜索时可见项是匹配子集，不能再拿总数差当“被折叠数”
+
   const hiddenTagCount = searchingTags ? 0 : (tags?.length ?? 0) - visibleTags.length;
 
   const toggleTag = (name: string) => {
@@ -130,7 +129,7 @@ export default function Subjects() {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    // 与 antd 版一致：bangumiId 与 name 必填（bangumiId 仅新建时要求）
+
     if (!form.name.trim()) { setFormError('请填写日文/英文名'); return; }
     if (!editing && !form.bangumiId) { setFormError('请填写 Bangumi ID'); return; }
     setFormError('');
@@ -150,7 +149,7 @@ export default function Subjects() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 搜索卡片与 client /anime 索引页保持同一骨架：rounded-xl 卡片 + 行内筛选 + 底部标签胶囊区 */}
+      {}
       <div className="flex flex-wrap gap-3 rounded-xl border bg-card p-4">
         <form
           className="flex gap-2"
@@ -206,7 +205,7 @@ export default function Subjects() {
         <Button variant="outline" onClick={reset}>重置</Button>
         <Button onClick={openCreate}>新建番剧</Button>
 
-        {/* 标签多选：shadcn Select 不原生支持 multiple，用可切换胶囊按钮，语义等价且可键盘操作 */}
+        {}
         {tags && tags.length > 0 && (
           <div className="-mx-4 mt-4 w-full space-y-2 border-t px-4 pt-3">
             {showTagSearch && (
@@ -234,7 +233,7 @@ export default function Subjects() {
               </InputGroup>
             )}
 
-            {/* 内层限高滚动：标签再多也不会把下面的列表顶出视口 */}
+            {}
             <div
               className="flex max-h-[7.5rem] flex-wrap items-start gap-2 overflow-y-auto"
               role="group"

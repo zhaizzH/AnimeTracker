@@ -26,7 +26,7 @@ describe('streamSseWithAuth', () => {
   it('401 时刷新一次并用新令牌重放，且只重放一次', async () => {
     mockedStream.mockRejectedValueOnce(unauthorized()).mockResolvedValueOnce(undefined);
     mockedRefresh.mockImplementation(async () => {
-      // 真实刷新会写回 store；这里模拟后端换发的新令牌
+
       useAuthStore.getState().setAuthenticated({ token: 'new-token' } as never);
       return true;
     });
@@ -39,7 +39,7 @@ describe('streamSseWithAuth', () => {
   });
 
   it('刷新失败时把原 401 抛出，不重放，也不再刷新', async () => {
-    // beforeEach 把 store 复位成未认证，这里先置回已登录，才能验证「刷新失败不会额外踢人」
+
     useAuthStore.getState().setAuthenticated({ token: 'old-token' } as never);
     mockedStream.mockRejectedValueOnce(unauthorized());
     mockedRefresh.mockResolvedValue(false);
@@ -47,7 +47,7 @@ describe('streamSseWithAuth', () => {
     await expect(streamSseWithAuth(base)).rejects.toBeInstanceOf(SseError);
     expect(mockedStream).toHaveBeenCalledTimes(1);
     expect(mockedRefresh).toHaveBeenCalledTimes(1);
-    // 刷新失败常见原因是网络抖动：不能因此把用户踢到登录页
+
     expect(useAuthStore.getState().status).toBe('authenticated');
   });
 
@@ -73,7 +73,6 @@ describe('streamSseWithAuth', () => {
 
     await expect(streamSseWithAuth(base)).rejects.toMatchObject({ status: 401 });
 
-    // 最多重放一次：刷新一次、两条流，不递归
     expect(mockedRefresh).toHaveBeenCalledTimes(1);
     expect(mockedStream).toHaveBeenCalledTimes(2);
     expect(useAuthStore.getState().status).toBe('unauthenticated');

@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { useConflictPanel } from './useConflictPanel';
 import type { SendConflict } from './useAgentChat';
 
-/** 后端字段缺失时 capabilities 为 null（「不知道」），空数组才是「明确不允许」。 */
 const conflict = (over: Partial<SendConflict> = {}): SendConflict => ({
   activeRunId: 'run-1',
   status: 'running',

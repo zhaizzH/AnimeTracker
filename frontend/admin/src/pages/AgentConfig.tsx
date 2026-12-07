@@ -19,9 +19,6 @@ import { Label } from '@shared/ui/label';
 import { Textarea } from '@shared/ui/textarea';
 import { toastError, toastSuccess } from '@/lib/toast';
 
-// 后端 ModelConfig 共 5 个字段（见 backend/agent/app/api/schemas/admin_config.py）。
-// GET 返回生效值 + 逐字段来源：来源为 default 的字段表单留空、placeholder 显示
-// 继承值，提交时不发送，从而不会把 .env 默认值固化进 Redis（后端 set() 是整体替换）。
 type ConfigField = 'model' | 'modelRoute' | 'temperature' | 'maxTokens' | 'reasoningEffort';
 type ConfigForm = Record<ConfigField, string>;
 type AgentConfigData = ModelConfigViewVO;
@@ -29,12 +26,9 @@ type AgentConfigData = ModelConfigViewVO;
 const CONFIG_FIELDS: ConfigField[] = ['model', 'modelRoute', 'temperature', 'maxTokens', 'reasoningEffort'];
 const EMPTY_FORM: ConfigForm = { model: '', modelRoute: '', temperature: '', maxTokens: '', reasoningEffort: '' };
 
-// 空串即「未设置」：不进入提交体，后端整体替换后该键消失，回退继承默认。
-// 逐字段显式赋值：TS 对 union key 的写入会把目标类型收窄成交集，用下标赋值无法通过类型检查。
 const numOrUndef = (v: string) => (v.trim() === '' ? undefined : Number(v.trim()));
 const textOrUndef = (v: string) => (v.trim() === '' ? undefined : v.trim());
 
-/** 提交体只含非空字段，用于撤销未填写字段的覆盖。 */
 function toSparseBody(form: ConfigForm): ModelConfigVO {
   const body: ModelConfigVO = {};
   const assign = <K extends ConfigField>(k: K, v: ModelConfigVO[K]) => { if (v !== undefined) body[k] = v; };
@@ -46,7 +40,6 @@ function toSparseBody(form: ConfigForm): ModelConfigVO {
   return body;
 }
 
-/** 从 GET 响应提取「继承默认」字段的值，供 placeholder 展示。 */
 function toDefaults(d: AgentConfigData): ModelConfigVO {
   const defs: ModelConfigVO = {};
   const sources = d._sources ?? {};
@@ -61,7 +54,6 @@ function toDefaults(d: AgentConfigData): ModelConfigVO {
   return defs;
 }
 
-/** override 字段回填 value；default 字段留空。 */
 function toForm(d: AgentConfigData): ConfigForm {
   const next = { ...EMPTY_FORM };
   const sources = d._sources ?? {};
@@ -72,10 +64,6 @@ function toForm(d: AgentConfigData): ConfigForm {
   return next;
 }
 
-/**
- * 单个模型配置项。默认来源（未被 Redis 覆盖）的字段 value 留空、以 placeholder
- * 展示继承值，使"留空=继承"在视觉与提交语义上一致；已覆盖字段填实际值。
- */
 function ConfigInput({
   id, field, label, cfg, defaults, setCfg, ...inputProps
 }: {
@@ -87,8 +75,7 @@ function ConfigInput({
   setCfg: React.Dispatch<React.SetStateAction<ConfigForm>>;
 } & Pick<React.ComponentProps<typeof Input>, 'type' | 'min' | 'max' | 'step'>) {
   const inherited = defaults[field];
-  // placeholder 只用于表达「留空即继承默认 X」。已覆盖字段有真实值，无需占位；
-  // 且 defaults 中的条目仅来自 default 来源，故无值时即表示该字段已被覆盖。
+
   const placeholder = inherited === undefined || inherited === null ? undefined : `继承默认 ${String(inherited)}（.env）`;
   return (
     <div className="flex flex-col gap-2">
@@ -110,8 +97,7 @@ export default function AgentConfig() {
   const [keys, setKeys] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [content, setContent] = useState('');
-  // 区分「加载失败」与「合法的空提示词」：只有成功取回内容才允许保存，
-  // 否则 404 时 content 为空串，点保存会把线上提示词覆盖成空。
+
   const [loaded, setLoaded] = useState(false);
   const [cfg, setCfg] = useState<ConfigForm>(EMPTY_FORM);
   const [cfgError, setCfgError] = useState('');
@@ -121,15 +107,13 @@ export default function AgentConfig() {
   useEffect(() => {
     const raw = promptsData.data;
     if (raw && !keys.length) {
-      // 后端返回 PromptVO 数组；adminAgentApi.prompts 的类型即 PromptVO[]，无需再收窄。
+
       const ks = raw.map((x) => x.promptKey);
       setKeys(ks);
       if (ks[0]) loadDetail(ks[0]);
     }
   }, [promptsData.data, keys.length]);
 
-  // 模型配置首次到达后回填：仅 override 字段填入 value，default 字段留空由 placeholder 呈现。
-  // 仅在尚未初始化时回填，避免后台刷新把用户正在编辑的值覆盖掉。
   const [cfgInitialized, setCfgInitialized] = useState(false);
   const [defaults, setDefaults] = useState<ModelConfigVO>({});
   useEffect(() => {
@@ -141,7 +125,6 @@ export default function AgentConfig() {
     }
   }, [modelCfg.data, cfgInitialized]);
 
-  // 切换条目时后发的请求可能先返回；用序号丢弃过期响应，保证 content 与 selected 一致。
   const seq = useRef(0);
   const loadDetail = async (k: string) => {
     const my = ++seq.current;
@@ -168,21 +151,20 @@ export default function AgentConfig() {
 
   const submitCfg = (e: React.FormEvent) => {
     e.preventDefault();
-    // temperature 必须落在 [0,2]（对照 antd rules: min 0 / max 2）
+
     const temp = numOrUndef(cfg.temperature);
     if (temp !== undefined && (temp < 0 || temp > 2)) {
       setCfgError('temperature 必须在 0 到 2 之间');
       return;
     }
     setCfgError('');
-    // 只提交非空字段：default 字段不进请求体，故不会被固化进 Redis；
-    // 清空已覆盖字段 → 该键消失 → 后端整体替换后回退继承默认。
+
     saveCfg.mutate(toSparseBody(cfg));
   };
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 选择与编辑同属一个工作区，合并在同一卡片内，免去在两块之间来回找当前的 key */}
+      {}
       <Card>
         <CardHeader>
           <CardTitle>提示词</CardTitle>
@@ -190,7 +172,7 @@ export default function AgentConfig() {
         <CardContent className="grid gap-4 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
           <div className="min-w-0">
             {promptsData.isLoading && <p role="status" className="text-sm text-muted-foreground">加载中…</p>}
-            {/* 失败与空列表必须分开：否则网络错误会被误读成「暂无提示词」 */}
+            {}
             {promptsData.isError && (
               <div className="flex flex-col items-start gap-2">
                 <p role="alert" className="text-sm text-destructive">提示词加载失败</p>
@@ -206,8 +188,8 @@ export default function AgentConfig() {
                   key={k}
                   className={`flex items-center gap-2 border-b px-1 py-2 text-sm ${k === selected ? 'bg-muted' : ''}`}
                 >
-                  {/* min-w-0 + truncate：key 很长时收缩并省略，否则 flex-1 的 min-width:auto
-                      会把「重置」顶出列外，溢到右侧编辑区下面造成遮挡 */}
+                  {
+}
                   <button
                     type="button"
                     aria-current={k === selected ? 'true' : undefined}
@@ -247,8 +229,7 @@ export default function AgentConfig() {
               {selected ? `编辑：${selected}` : '提示词详情'}
             </h3>
             <Textarea
-              // ui/textarea 默认 field-sizing-content：宽度按 cols、高度按内容自适应，
-              // 会把卡片越撑越高且宽度压过外层列。这里改回 fixed 并锁定高度，超长提示词走滚动。
+
               className="field-sizing-fixed h-80 resize-none"
               aria-label="提示词内容"
               value={content}
@@ -265,7 +246,7 @@ export default function AgentConfig() {
         </CardContent>
       </Card>
 
-      {/* 模型配置独占下一行 */}
+      {}
       <Card>
         <CardHeader>
           <CardTitle>模型配置</CardTitle>

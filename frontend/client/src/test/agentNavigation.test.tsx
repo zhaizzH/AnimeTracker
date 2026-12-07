@@ -20,7 +20,6 @@ function useHarness() {
   return { navigateAsAgent, pathname, hint };
 }
 
-// 模块级单例：清掉上一条用例的标记与提示，否则否定断言读到的是残留值
 beforeEach(() => {
   consumeAgentNavigation();
   clearNavHint();
@@ -34,7 +33,7 @@ describe('useAgentNavigation', () => {
 
     expect(result.current.pathname).toBe('/schedule');
     expect(result.current.hint).toBe('日程');
-    // 标记是一次性的，且必须真的立过：立没立只有消费一次才知道
+
     expect(consumeAgentNavigation()).toBe(true);
     expect(consumeAgentNavigation()).toBe(false);
   });

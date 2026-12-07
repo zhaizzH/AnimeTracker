@@ -20,7 +20,6 @@ import {
 import { formatInteger } from '@/lib/formater';
 import { CardStateGate, toCardState } from './card-state';
 
-/** 番剧条目导入状态：0 待导入、1 已导入；未知值保留原值。 */
 const STATUS_LABELS: Record<number, string> = {
   0: '待导入',
   1: '已导入',

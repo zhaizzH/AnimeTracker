@@ -4,12 +4,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import NotFound from './NotFound';
 
-// admin 的 vitest.setup.ts 不注册自动 cleanup（无 globals），须在本文件显式清理，
-// 否则第二个用例会命中前一个用例遗留的 DOM，role 查询出现重复匹配。
 afterEach(cleanup);
 
-// 路由表里 `*` 指向本页（admin/src/router.tsx）；这里固定该叶子路由，
-// 断言页面自身渲染与两个跳转目标的 href（均为绝对路径，避免嵌套路由下解析歧义）。
 function renderNotFound() {
   return render(
     <MemoryRouter initialEntries={['/definitely-not-a-page']}>

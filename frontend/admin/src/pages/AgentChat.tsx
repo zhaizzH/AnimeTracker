@@ -7,7 +7,7 @@ import { toastWarning } from '@/lib/toast';
 
 function ThinkingCollapse({ text, streaming }: { text: string; streaming: boolean }) {
   const [open, setOpen] = useState(true);
-  // 回答完成后自动收起；流式期间保持展开（保留 antd Collapse 版行为）
+
   useEffect(() => { if (!streaming) setOpen(false); }, [streaming]);
   return (
     <div className="mb-2">
@@ -41,7 +41,7 @@ export default function AgentChat() {
   const { messages, sessions, activeId, ready, streaming, send, stop, select, create, remove, conflict, notice, runFailed, resolveConflict } = useAgentChat(api);
   const [input, setInput] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
-  // 一次性提示（流中断 / 内容过期 / 状态未知）弹 toast：它们是事件，不该写进会话历史。
+
   useEffect(() => {
     if (notice) toastWarning(notice.text);
   }, [notice]);
@@ -53,7 +53,7 @@ export default function AgentChat() {
 
   const onChoose = useCallback((choice: 'interrupt' | 'wait' | 'cancel') => void resolveConflict(choice), [resolveConflict]);
   const clearInput = useCallback(() => setInput(''), []);
-  // 409 的三条规则（禁用判据 / 原文回填 / 守卫）都由 shared 拥有；本页只管接线与外观。
+
   const { interruptBlocked, canSubmit, choose } = useConflictPanel({
     conflict,
     resolveConflict: onChoose,
@@ -127,7 +127,7 @@ export default function AgentChat() {
         {conflict && (
           <div role="group" aria-label="会话已有回答在生成" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/50 p-2 text-sm">
             <span className="text-muted-foreground">{CONFLICT_COPY.title}</span>
-            {/* title 必须挂在外层 span：disabled 的 button 在 Chrome/Safari 不派发 hover，提示看不到。 */}
+            {}
             <span title={interruptBlocked ? CONFLICT_COPY.interruptBlockedTitle : undefined}>
               <Button
                 type="button"

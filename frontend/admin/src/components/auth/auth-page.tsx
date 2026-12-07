@@ -15,14 +15,12 @@ import { toastError } from '@/lib/toast';
 import { AuthDivider } from '@shared/components/auth-divider';
 import { FloatingPaths } from '@shared/components/floating-paths';
 
-/** 左侧品牌面板介绍后台能力；文案对齐管理端职责。 */
 const HIGHLIGHTS = [
   { icon: ClapperboardIcon, title: '番剧管理', desc: '维护条目、剧集与放送状态' },
   { icon: ScrollTextIcon, title: '日志审计', desc: '追踪导入任务与管理操作记录' },
   { icon: BotIcon, title: 'Agent 配置', desc: '调整角色提示词与工具能力' },
 ];
 
-// 表单字段：label + 带前缀图标的输入框，统一间距与 a11y 关联。
 function AuthField({
   id,
   label,
@@ -45,12 +43,6 @@ function AuthField({
   );
 }
 
-/**
- * 管理后台登录面板。
- *
- * 基于 `@efferd/auth-5`，与用户端登录页同一设计：独占整屏、左侧品牌简介、右侧登录表单。
- * 不提供注册/找回密码（后台账号由管理员开通），并保留 ADMIN 角色校验。
- */
 export default function AdminLogin() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -125,7 +117,7 @@ export default function AdminLogin() {
       </div>
 
       <div className="relative flex min-h-screen flex-col justify-center px-8 py-12">
-        {/* Top Shades */}
+        {}
         <div aria-hidden className="absolute inset-0 isolate -z-10 opacity-60 contain-strict">
           <div className="absolute top-0 right-0 h-320 w-140 -translate-y-87.5 rounded-full bg-[radial-gradient(68.54%_68.72%_at_55.02%_31.46%,--theme(--color-foreground/.06)_0,hsla(0,0%,55%,.02)_50%,--theme(--color-foreground/.01)_80%)]" />
           <div className="absolute top-0 right-0 h-320 w-60 rounded-full bg-[radial-gradient(50%_50%_at_50%_50%,--theme(--color-foreground/.04)_0,--theme(--color-foreground/.01)_80%,transparent_100%)] [translate:5%_-50%]" />

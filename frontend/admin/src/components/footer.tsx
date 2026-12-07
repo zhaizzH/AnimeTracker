@@ -3,8 +3,6 @@ import { GithubIcon } from '@shared/components/icons/github-icon';
 import { Logo } from '@shared/components/logo';
 import { Button } from '@shared/ui/button';
 
-// 取自 @efferd/footer-1，与 client 页脚同骨架；本地化差异：Logo 指向 /dashboard、宽度不设 max-w
-// 以契合管理端全宽内容区。nav 段已删除（管理端侧栏常驻，页脚再列一遍导航属冗余）。
 export function Footer() {
 	return (
 		<footer className="*:px-4 *:md:px-6">

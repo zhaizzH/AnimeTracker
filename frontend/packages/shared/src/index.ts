@@ -18,7 +18,7 @@ export { useAgentChat } from './hooks/useAgentChat';
 export type { ChatMsg, ToolStep, SendConflict, ConflictChoice, UiAction } from './hooks/useAgentChat';
 export { useConflictPanel, CONFLICT_COPY } from './hooks/useConflictPanel';
 export type { ConflictPanel, ConflictPanelArgs } from './hooks/useConflictPanel';
-// API 模块以命名空间暴露，避免跨模块同名导出（list/schedule/remove）在扁平 re-export 时冲突。
+
 export * as authApi from './api/auth';
 export * as subjectsApi from './api/subjects';
 export * as collectionsApi from './api/collections';

@@ -73,7 +73,7 @@ export default function Logs() {
             value={username}
             aria-label="用户名/邮箱"
             onChange={(e) => setUsername(e.target.value)}
-            // onBlur 触发筛选：避免每次按键都发起请求
+
             onBlur={(e) => setFilter((f) => ({ ...f, username: e.target.value || undefined }))}
           />
         </div>
@@ -132,7 +132,7 @@ export default function Logs() {
               <TableCell>{r.username}</TableCell>
               <TableCell>{r.module}</TableCell>
               <TableCell>
-                {/* 点击回填 action 筛选并重置页码 */}
+                {}
                 <Button
                   variant="link"
                   className="h-auto p-0"

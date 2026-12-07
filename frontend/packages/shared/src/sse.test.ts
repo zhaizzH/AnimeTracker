@@ -3,7 +3,6 @@ import { SseAbortError, SseError, streamSse } from './sse';
 
 const encoder = new TextEncoder();
 
-/** 按给定分片顺序产出一条可控的 SSE 流响应。 */
 function sseResponse(chunks: string[], init: { status?: number; contentType?: string | null } = {}) {
   const { status = 200, contentType = 'text/event-stream; charset=utf-8' } = init;
   const stream = new ReadableStream<Uint8Array>({
@@ -116,7 +115,7 @@ describe('SseError 携带解析后的 body', () => {
     const err = (await promise.catch((e: unknown) => e)) as SseError;
     expect(err.status).toBe(409);
     expect(err.body).toEqual(payload);
-    // message 里的原文按 200 字截断：结构化字段只能从 body 读，不能指望 message 里有完整载荷。
+
     expect(err.message.length).toBeLessThan(JSON.stringify(payload).length);
   });
 

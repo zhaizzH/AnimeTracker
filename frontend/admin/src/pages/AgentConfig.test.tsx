@@ -23,14 +23,11 @@ function renderPage() {
   ) };
 }
 
-// 后端真实契约（backend/agent/app/api/schemas/admin_config.py）：
-// GET /admin/agent/prompts 返回裸数组，元素字段为 promptKey / promptContent。
 const PROMPTS = [
   { promptKey: 'system', promptContent: '默认提示词' },
   { promptKey: 'planner', promptContent: '规划提示词' },
 ];
 
-// GET /admin/agent/config 返回生效值 + 逐字段来源（_sources）。
 const cfgView = (overrides = {}, sources = {}) => ({
   model: 'gpt-x', modelRoute: 'route-y', temperature: 0.7, maxTokens: 4000, reasoningEffort: 'high',
   _sources: {
@@ -107,7 +104,7 @@ describe('AgentConfig', () => {
   });
 
   it('快速切换时丢弃过期响应，content 与标题保持一致', async () => {
-    // planner 的响应故意比 system 慢，模拟后发请求先返回/先发后到
+
     adminAgentApi.promptDetail.mockImplementation(async (k: string) => {
       if (k === 'planner') {
         await new Promise((r) => setTimeout(r, 50));
@@ -123,7 +120,6 @@ describe('AgentConfig', () => {
     await u.click(screen.getByRole('button', { name: 'planner' }));
     await u.click(screen.getByRole('button', { name: 'system' }));
 
-    // system 是最后发起的请求，其响应必须胜出；planner 的迟到响应应被丢弃
     await waitFor(() => expect(screen.getByText('编辑：system')).not.toBeNull());
     await waitFor(() => expect(screen.getByDisplayValue('内容-system')).not.toBeNull());
     expect(screen.queryByDisplayValue('内容-planner')).toBeNull();
@@ -159,10 +155,10 @@ describe('AgentConfig', () => {
 describe('AgentConfig 默认值回显', () => {
   it('default 字段留空并以 placeholder 展示继承值', async () => {
     renderPage();
-    // 等待配置查询 resolve 后再断言：输入框随 label 立即渲染，值异步到达
+
     const model = await screen.findByLabelText('model');
     await waitFor(() => expect(model.getAttribute('placeholder')).toContain('gpt-x'));
-    // 继承默认不填进 value，否则用户一保存就把它固化进 Redis
+
     expect((model as HTMLInputElement).value).toBe('');
 
     const temp = screen.getByLabelText('temperature');
@@ -199,7 +195,7 @@ describe('AgentConfig 稀疏提交', () => {
     await u.click(screen.getByRole('button', { name: '保存模型配置' }));
 
     await waitFor(() => expect(adminAgentApi.configUpdate).toHaveBeenCalled());
-    // 全部 default 字段都不应出现——这正是"不固化 .env 默认值"的保证
+
     expect(adminAgentApi.configUpdate.mock.calls[0]![0]).toEqual({ model: 'new-model' });
   });
 
@@ -227,7 +223,7 @@ describe('AgentConfig 稀疏提交', () => {
     await u.click(screen.getByRole('button', { name: '保存模型配置' }));
 
     await waitFor(() => expect(adminAgentApi.configUpdate).toHaveBeenCalled());
-    // model 已清空 → 不在提交体；maxTokens 仍覆盖 → 保留
+
     expect(adminAgentApi.configUpdate.mock.calls[0]![0]).toEqual({ maxTokens: 512 });
   });
 
@@ -251,8 +247,6 @@ describe('AgentConfig 稀疏提交', () => {
     await u.tripleClick(temp);
     await u.keyboard('3');
 
-    // 原生 min/max 约束已使输入非法，浏览器会阻止表单提交；
-    // 同时保留 React 侧兜底校验（见 submitCfg），两条路径都必须不发出请求。
     expect(temp).toHaveProperty('validity.rangeOverflow', true);
     await u.click(screen.getByRole('button', { name: '保存模型配置' }));
 

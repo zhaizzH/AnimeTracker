@@ -14,7 +14,6 @@ export function AuthShell({ title, children, footer }: { title: string; children
   );
 }
 
-/** 表单字段：label + 控件 + 错误文本，统一间距与 a11y 关联。 */
 export function Field({
   id,
   label,

@@ -22,7 +22,7 @@ const subject: SubjectListItem = {
 };
 
 const restores: Array<() => void> = [];
-/** 登记桩的还原动作，统一在 afterEach 跑：用例中途抛错也不会把桩残留给下一条。 */
+
 function onCleanup(fn: () => void) {
   restores.push(fn);
   return fn;
@@ -33,7 +33,6 @@ afterEach(() => {
   cleanup();
 });
 
-/** 装上 jsdom 缺的 startViewTransition，返回卸载函数。 */
 function stubViewTransition() {
   const startViewTransition = vi.fn((cb: () => void) => {
     cb();
@@ -43,7 +42,6 @@ function stubViewTransition() {
   return onCleanup(() => { delete (document as { startViewTransition?: unknown }).startViewTransition; });
 }
 
-/** 覆盖 matchMedia，返回还原函数。 */
 function stubReducedMotion(reduce: boolean) {
   const original = window.matchMedia;
   window.matchMedia = ((query: string) => ({ matches: reduce && query.includes('reduce'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
@@ -68,11 +66,7 @@ function renderGrid(ui: ReactNode, qc = new QueryClient({ defaultOptions: { quer
   return { qc, ...utils };
 }
 
-/** 卡片封面：卡片里唯一的 img。导航后节点已卸载，但引用仍可读内联样式。 */
 const cover = () => screen.getByRole('img') as HTMLImageElement;
-
-// 「导航是否真的进了 startViewTransition」不在 jsdom 验：那要复现数据路由的内部时序，
-// 测的是路由库实现而不是本项目行为。它由 scripts/e2e/view-transition-smoke.mjs 在真引擎里断言。
 
 describe('SubjectCard 视图过渡', () => {
   it('没有过渡条件时，点击卡片照常跳到详情', async () => {
@@ -100,7 +94,7 @@ describe('SubjectCard 视图过渡', () => {
 
   it('详情不在缓存时不做过渡：flushSync 会把骨架屏渲进动画', async () => {
     stubViewTransition();
-    // 预取已在路上但还没回来——这正是要守的那个竞态
+
     detail.mockImplementation(() => new Promise(() => {}));
     const u = userEvent.setup();
     renderGrid(<SubjectGrid items={[subject]} />);
@@ -134,7 +128,7 @@ describe('SubjectCard 视图过渡', () => {
     const u = userEvent.setup();
     renderGrid(<SubjectGrid items={[subject]} />, qc);
     const img = cover();
-    // 记下链接自己的默认行为有没有被拦下来；顺手 preventDefault 阻止 jsdom 真的去导航
+
     let prevented: boolean | null = null;
     const spy = (event: Event) => { prevented ??= event.defaultPrevented; event.preventDefault(); };
     document.addEventListener('click', spy);

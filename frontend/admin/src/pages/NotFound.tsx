@@ -9,10 +9,6 @@ import {
   EmptyTitle,
 } from '@shared/ui/empty';
 
-/**
- * 管理端 404 页。与用户端同款版式，但跳转目标是管理端路由（不带 `/admin` 前缀）。
- * 路由表中 `*` 指向本页，因此只在未匹配任何管理页时渲染，不会叠加 AdminLayout。
- */
 export default function NotFound() {
   return (
     <div className="relative flex min-h-[70vh] w-full items-center justify-center overflow-hidden">

@@ -5,7 +5,6 @@ import AIAssistantFloat from '@/components/AIAssistantFloat';
 import { Footer } from '@/components/footer';
 import { AppShell } from '@/components/app-shell';
 
-// 对话页是全高布局（页面自持 calc(100vh-*)），页脚进入会撑出滚动条，故排除。
 const FOOTERLESS_PATHS = new Set(['/agent']);
 
 export function ClientLayout() {

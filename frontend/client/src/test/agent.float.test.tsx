@@ -69,7 +69,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  // agentNavigation 是模块级 store，跨用例残留会让「提示已清空」类断言随机通过
+
   clearNavHint();
   consumeAgentNavigation();
   authState.user = { ...(authState.user as Record<string, unknown>), id: 1, username: 'tester' };
@@ -179,7 +179,6 @@ describe('全局 AI 助手浮窗 · agent 导航保持与系统提示', () => {
     await user.click(screen.getByRole('button', { name: '打开 AI 助手' }));
     expect(screen.getByRole('dialog', { name: 'AI 助手' })).not.toBeNull();
 
-    // child 2 的调用顺序：先标记，再 navigate
     act(() => markAgentNavigation());
     await user.click(screen.getAllByRole('link', { name: '前往日程' })[0]);
 
@@ -197,7 +196,6 @@ describe('全局 AI 助手浮窗 · agent 导航保持与系统提示', () => {
     expect(await screen.findByText('日程')).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'AI 助手' })).not.toBeNull();
 
-    // 第二次导航未标记，必须关
     await user.click(screen.getAllByRole('link', { name: '前往收藏' })[0]);
     expect(await screen.findByText('收藏')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'AI 助手' })).toBeNull());
@@ -212,7 +210,7 @@ describe('全局 AI 助手浮窗 · agent 导航保持与系统提示', () => {
     act(() => showNavHint('番剧索引 · 2022 年'));
 
     expect(await screen.findByText(/番剧索引 · 2022 年/)).toBeInTheDocument();
-    // 瞬时 UI 状态，不进 messages（那会持久化到后端）
+
     expect(chat.messages).toBe(before);
     expect(chat.messages).toHaveLength(0);
   });
@@ -241,12 +239,10 @@ describe('全局 AI 助手浮窗 · agent 导航保持与系统提示', () => {
     act(() => showNavHint('日程'));
     expect(await screen.findByText(/已跳转到「日程」/)).toBeInTheDocument();
 
-    // 用户手动跳转：面板关，提示随之作废
     await user.click(screen.getAllByRole('link', { name: '前往收藏' })[0]);
     expect(await screen.findByText('收藏')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'AI 助手' })).toBeNull());
 
-    // 关键：重开面板后旧提示不得复活（不清空则会残留「日程」）
     await user.click(screen.getByRole('button', { name: '打开 AI 助手' }));
     expect(screen.getByRole('dialog', { name: 'AI 助手' })).not.toBeNull();
     expect(hint()).toBeNull();
@@ -255,7 +251,7 @@ describe('全局 AI 助手浮窗 · agent 导航保持与系统提示', () => {
 
 describe('全局 AI 助手浮窗 · onUiAction 接线与 path 兜底', () => {
   type UiAction = { action: string; params: Record<string, unknown>; path?: string; label?: string };
-  /** 取 AgentChatProvider 最近一次传给 useAgentChat 的 onUiAction 实现。 */
+
   const uiAction = () => {
     const calls = vi.mocked(useAgentChat).mock.calls;
     const options = calls[calls.length - 1][1] as { onUiAction?: (action: UiAction) => void } | undefined;
@@ -272,7 +268,7 @@ describe('全局 AI 助手浮窗 · onUiAction 接线与 path 兜底', () => {
     act(() => uiAction()({ action: 'open_schedule', params: {}, path: '/schedule', label: '日程' }));
 
     await waitFor(() => expect(pathname()).toBe('/schedule'));
-    // 顺序是「标记 → navigate → 提示」的旁证：反了面板会先被关掉，提示也就看不见
+
     expect(screen.getByRole('dialog', { name: 'AI 助手' })).not.toBeNull();
     expect(await screen.findByText('⚡ 已跳转到「日程」')).toBeInTheDocument();
   });
@@ -282,8 +278,6 @@ describe('全局 AI 助手浮窗 · onUiAction 接线与 path 兜底', () => {
     renderApp();
     await user.click(screen.getByRole('button', { name: '打开 AI 助手' }));
 
-    // 正向基线：同一个调用入口喂一条合法 path，必须真的跳——否则下面的否定断言测的是「从来没生效过」。
-    // 基线不带 label：本用例同时断言「无提示」，基线若自带提示就把该否定断言变成假红。
     act(() => uiAction()({ action: 'open_schedule', params: {} , path: '/schedule' }));
     await waitFor(() => expect(pathname()).toBe('/schedule'));
     expect(screen.queryByText(/已跳转到/)).toBeNull();

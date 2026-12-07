@@ -2,13 +2,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { type AgentChatApi, useAgentChat } from './useAgentChat';
 
-/** 真实 404 来自 axios，一定带 status；裸 Error 会被 hook 当成「状态未知」。 */
 const notFound = () => Object.assign(new Error('404'), { status: 404 });
 
 const streamSseMock = vi.hoisted(() => vi.fn());
 vi.mock('../auth/stream', () => ({ streamSseWithAuth: streamSseMock }));
-// 裸 streamSse 一律抛错：hook 必须走 streamSseWithAuth（带 401 刷新闭环）。
-// 这样「有人把调用改回 streamSse」会立刻转红，而不是悄悄绕过刷新。
+
 vi.mock('../sse', async () => {
   const actual = await vi.importActual<typeof import('../sse')>('../sse');
   return {
@@ -116,7 +114,6 @@ describe('useAgentChat 延迟初始化', () => {
     await waitFor(() => expect(result.current.activeId).toBe('session-1'));
     await waitFor(() => expect(result.current.ready).toBe(true));
 
-    // 删当前激活的 session-1 后，列表还剩 session-2
     vi.mocked(api.listSessions).mockResolvedValue([{ session_id: 'session-2' }]);
     vi.mocked(api.history).mockResolvedValue([]);
     await act(async () => { await result.current.remove('session-1'); });

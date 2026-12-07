@@ -23,7 +23,6 @@ export default function Dashboard() {
   const ss = useQuery({ queryKey: ['dash', 'ss'], queryFn: adminDashboardApi.subjectStats });
   const ht = useQuery({ queryKey: ['dash', 'hot'], queryFn: () => adminDashboardApi.hot(10) });
 
-  // 导入卡片同时依赖 overview 与 subjectStats：任一失败即失败，任一加载即加载。
   const importState = toCompositeCardState(
     [
       { isLoading: ov.isLoading, isError: ov.isError },

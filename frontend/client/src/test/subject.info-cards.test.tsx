@@ -25,7 +25,7 @@ describe('SubjectInfoCards', () => {
     expect(cardValue('集数')).toBe('24');
     expect(cardValue('类型')).toBe('动画');
     expect(cardValue('收藏')).toBe('3456');
-    // formatDate 输出随运行环境时区变化，不锁具体串，只锁非占位
+
     expect(cardValue('放送')).not.toBe('—');
   });
 

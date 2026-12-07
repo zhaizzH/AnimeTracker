@@ -129,7 +129,7 @@ export default function Users() {
                     </AlertDialog>
                   ) : control}
                 </TableCell>
-                {/* ponytail: Select 变更即 mutate，不包确认弹窗 —— 与 antd 版一致，避免确认框取值脆弱 */}
+                {}
                 <TableCell>
                   <Select value={rec.role} onValueChange={(role) => change.mutate({ id: rec.id, role: role as UserRole })}>
                     <SelectTrigger aria-label={`用户 ${rec.username} 的角色`} className="w-[110px]">

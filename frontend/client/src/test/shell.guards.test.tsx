@@ -33,7 +33,6 @@ function FromProbe() {
   return <output aria-label="来源">{state?.from ?? ''}</output>;
 }
 
-// 顶栏公开项构成桌面导航；个人项不在顶栏，只挂在头像下拉/移动抽屉中（默认不挂载）。
 const linkCount = (name: string) => screen.queryAllByRole('link', { name }).length;
 
 function renderAt(initial: string) {
@@ -105,7 +104,7 @@ describe('client 路由守卫与外壳', () => {
     renderAt('/my-collections');
     const footer = screen.getByRole('contentinfo');
     expect(footer).toHaveTextContent('AnimeTracker');
-    expect(linkCount('番剧索引')).toBe(1); // 仅顶栏；页脚已去掉 nav 段
+    expect(linkCount('番剧索引')).toBe(1);
     expect(linkCount('每周日程')).toBe(1);
   });
 

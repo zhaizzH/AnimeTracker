@@ -19,7 +19,6 @@ import {
 import { formatInteger } from '@/lib/formater';
 import { CardStateGate, toCardState } from './card-state';
 
-/** 收藏类型枚举 1–5；未知值保留原值以免隐藏服务端新增类型。 */
 const TYPE_LABELS: Record<number, string> = {
   1: '想看',
   2: '看过',

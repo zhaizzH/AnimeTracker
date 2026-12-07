@@ -43,7 +43,7 @@ describe('Subjects', () => {
 
   it('搜索提交触发筛选并重置页码', async () => {
     const u = userEvent.setup();
-    // 总数足够翻页，先确认页码可推进，再验证搜索重置
+
     subjectsApi.search.mockResolvedValue({ content: [ROW], total: 100 });
     renderSubjects();
     await screen.findByText('Original Title');
@@ -66,7 +66,6 @@ describe('Subjects', () => {
     renderSubjects();
     await screen.findByText('Original Title');
 
-    // tag 多选：胶囊按钮多选，数量展示来自 TagVO.count
     await u.click(screen.getByRole('button', { name: '动作 (12)' }));
     await waitFor(() =>
       expect(subjectsApi.search).toHaveBeenLastCalledWith(
@@ -80,19 +79,16 @@ describe('Subjects', () => {
       ),
     );
 
-    // scoreMin / scoreMax
     await u.type(screen.getByLabelText('最低评分'), '6');
     await waitFor(() => expect(subjectsApi.search).toHaveBeenLastCalledWith(expect.objectContaining({ scoreMin: 6 })));
     await u.type(screen.getByLabelText('最高评分'), '9');
     await waitFor(() => expect(subjectsApi.search).toHaveBeenLastCalledWith(expect.objectContaining({ scoreMax: 9 })));
 
-    // year
     await u.click(screen.getByRole('combobox', { name: '年份' }));
     await u.click(await screen.findByRole('option', { name: '2026' }));
     await waitFor(() => expect(screen.getByRole('combobox', { name: '年份' })).toHaveTextContent('2026'));
     await waitFor(() => expect(subjectsApi.search).toHaveBeenLastCalledWith(expect.objectContaining({ year: 2026 })));
 
-    // weekday
     await u.click(screen.getByRole('combobox', { name: '星期' }));
     await u.click(await screen.findByRole('option', { name: '周三' }));
     await waitFor(() => expect(screen.getByRole('combobox', { name: '星期' })).toHaveTextContent('周三'));
@@ -121,7 +117,7 @@ describe('Subjects', () => {
 
   it('标签多于阈值时按热度折叠，选中项置顶，并可搜索过滤', async () => {
     const u = userEvent.setup();
-    // 14 个标签：超过 TAG_LIMIT(12) 才出现标签搜索框与“展开全部”
+
     tagsApi.list.mockResolvedValue(
       Array.from({ length: 14 }, (_, i) => ({ id: i + 1, name: `标签${i + 1}`, count: 20 - i })),
     );
@@ -131,12 +127,10 @@ describe('Subjects', () => {
     await u.click(await screen.findByRole('button', { name: '展开全部 14 个标签' }));
     expect(await screen.findByRole('button', { name: '标签14 (7)' })).not.toBeNull();
 
-    // 搜索标签：只保留匹配项
     await u.type(screen.getByLabelText('搜索标签'), '标签1');
     expect(screen.queryByRole('button', { name: '标签2 (19)' })).toBeNull();
     expect(screen.getByRole('button', { name: '标签13 (8)' })).not.toBeNull();
 
-    // 清除标签搜索，恢复折叠态标题（已展开）
     await u.click(screen.getByRole('button', { name: '清除标签搜索' }));
     expect((screen.getByLabelText('搜索标签') as HTMLInputElement).value).toBe('');
   });

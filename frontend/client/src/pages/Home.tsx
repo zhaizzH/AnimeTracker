@@ -7,15 +7,14 @@ import { SubjectGrid } from '@/components/SubjectGrid';
 const HERO_COUNT = 5;
 
 export default function Home() {
-  const today = new Date().getDay(); // 0=周日
+  const today = new Date().getDay();
   const total = useQuery({ queryKey: ['subjects', 'total'], queryFn: () => subjectsApi.list({ page: 1, size: 1 }) });
   const todayShows = useQuery({ queryKey: ['schedule', 'today'], queryFn: () => subjectsApi.schedule({ weekday: today, size: 100 }) });
   const heroItems = todayShows.data?.content?.slice(0, HERO_COUNT) ?? [];
   const [active, setActive] = useState(0);
 
-  // 数据刷新时回到第一张
   useEffect(() => { setActive(0); }, [todayShows.dataUpdatedAt]);
-  // 单张时不自动轮播；prefers-reduced-motion 由 CSS 处理
+
   useEffect(() => {
     if (heroItems.length <= 1) return;
     const timer = setInterval(() => setActive((i) => (i + 1) % heroItems.length), 5000);

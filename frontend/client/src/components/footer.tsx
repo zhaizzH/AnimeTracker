@@ -3,9 +3,6 @@ import { GithubIcon } from '@shared/components/icons/github-icon';
 import { Logo } from '@shared/components/logo';
 import { Button } from '@shared/ui/button';
 
-// 取自 @efferd/footer-1（https://efferd.com/r/new-york/footer-1.json），保留「Logo + 图标位 / 版权行」
-// 骨架，已去除上游 nav 段（与顶栏公开项重复）、署名外链与 href="#" 死链，版权改为 AnimeTracker。
-// 宽度与顶栏 nav 对齐（同为 max-w-[1400px]），页脚与页头共用同一横向节奏。
 export function Footer() {
 	return (
 		<footer className="mx-auto w-full max-w-[1400px] *:px-4 *:md:px-6">

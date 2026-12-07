@@ -115,7 +115,7 @@ export default function Profile() {
         </div>
       </div>
 
-      {/* 修改密码 */}
+      {}
       <Dialog open={pwdOpen} onOpenChange={setPwdOpen}>
         <DialogContent>
           <DialogHeader><DialogTitle>修改密码</DialogTitle></DialogHeader>
@@ -135,7 +135,7 @@ export default function Profile() {
         </DialogContent>
       </Dialog>
 
-      {/* 修改邮箱 */}
+      {}
       <Dialog open={emailOpen} onOpenChange={(next) => { setEmailOpen(next); if (!next) setEmailStep('send'); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>修改邮箱</DialogTitle></DialogHeader>
@@ -157,7 +157,7 @@ export default function Profile() {
         </DialogContent>
       </Dialog>
 
-      {/* 编辑资料 */}
+      {}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>
           <DialogHeader><DialogTitle>编辑资料</DialogTitle></DialogHeader>

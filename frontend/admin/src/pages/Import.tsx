@@ -31,7 +31,6 @@ const STATUS_LABELS: Record<string, string> = {
   FAILED: '失败',
 };
 
-/** 数值输入统一收窄：空串 → undefined，避免 NaN 进入请求体。 */
 const toNumber = (v: string) => (v === '' ? undefined : Number(v));
 
 export default function ImportPage() {

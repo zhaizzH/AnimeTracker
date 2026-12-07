@@ -35,8 +35,6 @@ export default function VerifyEmail() {
     }
   };
 
-  // 重发失败必须原样露出后端原因（503 邮件服务不可用 / 404 未注册 / 409 已验证），
-  // 否则用户只会看到按钮闪一下，以为验证码又发了一次。
   const onResend = async () => {
     setResending(true);
     setResendError(undefined);

@@ -3,14 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AgentChatApi, useAgentChat } from './useAgentChat';
 import { SseAbortError, SseError } from '../sse';
 
-/** 真实 404 来自 axios，一定带 status；裸 Error 会被 hook 当成「状态未知」。 */
 const notFound = () => Object.assign(new Error('404'), { status: 404 });
 
-// streamSse 被替换成可控桩：测试直接拿到 onEvent 手动喂帧；两个错误类保留真实实现。
 const streamSseMock = vi.hoisted(() => vi.fn());
 vi.mock('../auth/stream', () => ({ streamSseWithAuth: streamSseMock }));
-// 裸 streamSse 一律抛错：hook 必须走 streamSseWithAuth（带 401 刷新闭环）。
-// 这样「有人把调用改回 streamSse」会立刻转红，而不是悄悄绕过刷新。
+
 vi.mock('../sse', async () => {
   const actual = await vi.importActual<typeof import('../sse')>('../sse');
   return {
@@ -36,7 +33,6 @@ type OnEvent = (data: string) => void;
 const frame = (type: string, content: Record<string, unknown>, isEnd = false) =>
   JSON.stringify({ type, content, ...(isEnd ? { is_end: true } : {}) });
 
-/** 渲染 hook、等它进入 ready，再发一条消息，返回喂帧与读取当前状态的能力。 */
 async function setup(options?: Parameters<typeof useAgentChat>[1]) {
   const api = createApi();
   const { result } = renderHook(() => useAgentChat(api, options));
@@ -133,7 +129,6 @@ describe('useAgentChat ui_action 事件', () => {
     const onUiAction = vi.fn();
     const { feed, result, lastAssistant } = await setup({ onUiAction });
 
-    // 正向基线：同一用例里 answer 帧确实落正文，后面的否定断言才有意义
     feed(frame('answer', { text: '正文' }));
     expect(lastAssistant()?.content).toBe('正文');
 
@@ -154,7 +149,6 @@ describe('useAgentChat ui_action 事件', () => {
     const onUiAction = vi.fn();
     const { feed } = await setup({ onUiAction });
 
-    // 正向基线：同一条通道喂一帧合法 action 必须被调用，否则「没被调用」可能只是通道没通
     feed(uiAction({ action: 'open_profile', path: '/profile' }));
     expect(onUiAction).toHaveBeenCalledTimes(1);
     onUiAction.mockClear();

@@ -12,7 +12,6 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
   const location = useLocation();
   const denied = status === 'authenticated' && role !== 'ADMIN';
 
-  // 副作用必须离开 render 阶段：render 中调用通知会在并发渲染下重复触发。
   useEffect(() => {
     if (denied) toastError('无管理权限');
   }, [denied]);

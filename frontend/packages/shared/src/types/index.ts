@@ -8,21 +8,21 @@ export interface LoginVO { token: string; user: UserVO }
 
 export interface SubjectListItem { id: string; name: string; nameCn?: string | null; image?: string | null; score: number; rank: number; eps: number; airDate?: string | null; type: number; airWeekday: number; collectionTotal: number }
 export interface TagVO { id: number; name: string; count: number }
-// 管理端提示词（PromptOut 契约）：GET /admin/agent/prompts 返回 PromptVO 数组。
+
 export interface PromptVO { promptKey: string; promptContent: string }
-// 运行时模型配置（ModelConfig 契约）。后端 config/update 为整体替换，故字段全可选。
+
 export interface ModelConfigVO { model?: string | null; modelRoute?: string | null; temperature?: number | null; maxTokens?: number | null; reasoningEffort?: string | null }
-/** 单字段取值来源：Redis 显式覆盖，或回退 Settings(.env) 默认。 */
+
 export type ModelConfigFieldSource = 'default' | 'override';
 export type ModelConfigFields = keyof ModelConfigVO;
-/** GET /admin/agent/config 响应：生效值 + 逐字段来源（线上键名 `_sources`）。 */
+
 export interface ModelConfigViewVO extends ModelConfigVO { _sources: Record<ModelConfigFields, ModelConfigFieldSource> }
 export interface RelationVO { relation: string; relatedSubject: SubjectListItem }
 export interface SubjectDetail extends SubjectListItem { bangumiId: number; summary?: string | null; volumes?: number | null; nsfw: boolean; tags: TagVO[]; relations: RelationVO[]; createdAt: string; updatedAt: string }
 export interface EpisodeVO { id: number; subjectId: string; type: number; sort: number; name: string; nameCn?: string | null; duration?: string | null; airdate?: string | null; description?: string | null; status: 'Air' | 'Today' | 'NA' }
 
 export interface CollectionVO { id: number; subjectId: string; type: CollectionType; rate: number; epStatus: number; subject: SubjectListItem }
-export type CollectionCounts = Record<string, number>; // keys '0'..'5'
+export type CollectionCounts = Record<string, number>;
 
 export interface ImportRecordVO { id: number; season: string; startedAt: string; completedAt?: string | null; status: 'RUNNING' | 'COMPLETED' | 'FAILED'; subjectCount: number; errorMessage?: string | null }
 export interface LogVO { id: number; userId?: number | null; username?: string | null; action: string; module: string; method?: string | null; path?: string | null; params?: string | null; ip?: string | null; userAgent?: string | null; status: 0 | 1; errorMsg?: string | null; durationMs: number; createdAt: string }

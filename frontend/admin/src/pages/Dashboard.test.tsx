@@ -19,7 +19,6 @@ vi.mock('@shared', async (importOriginal) => {
   return { ...actual, adminDashboardApi: api };
 });
 
-// recharts 在 jsdom 下没有真实尺寸；把 ResponsiveContainer 降级为固定尺寸容器。
 vi.mock('recharts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('recharts')>();
   return {
@@ -103,43 +102,42 @@ describe('Dashboard 九槽位真实数据映射', () => {
     resolveAll();
     renderDashboard();
 
-    // 1 趋势（标题 + 周期控件）
     expect(await screen.findByText('新增趋势')).toBeInTheDocument();
-    // 2 今日运营
+
     expect(screen.getByText('今日运营')).toBeInTheDocument();
     const todayCard = screen.getByText('今日运营').closest('[data-slot="card"]') as HTMLElement;
-    await waitFor(() => expect(within(todayCard).getByText('3')).toBeInTheDocument()); // todayNewUsers
-    expect(within(todayCard).getByText('4')).toBeInTheDocument(); // todayNewCollections
-    expect(within(todayCard).getByText('5')).toBeInTheDocument(); // todayLogins
-    // 3 热门番剧
+    await waitFor(() => expect(within(todayCard).getByText('3')).toBeInTheDocument());
+    expect(within(todayCard).getByText('4')).toBeInTheDocument();
+    expect(within(todayCard).getByText('5')).toBeInTheDocument();
+
     expect(screen.getByText('热门番剧')).toBeInTheDocument();
     expect(await screen.findByText('芙')).toBeInTheDocument();
     expect(screen.getByText('Bar')).toBeInTheDocument();
     expect(screen.getByText('99')).toBeInTheDocument();
-    // 4 播出季度分布
+
     expect(screen.getByText('播出季度分布')).toBeInTheDocument();
     expect(await screen.findByText('2026Q3')).toBeInTheDocument();
     expect(screen.getByText('12')).toBeInTheDocument();
-    // 5 收藏类型分布
+
     expect(screen.getByText('收藏类型分布')).toBeInTheDocument();
     expect(await screen.findByText('想看')).toBeInTheDocument();
     expect(screen.getByText('抛弃')).toBeInTheDocument();
-    // 6 用户收藏评分分布
+
     expect(screen.getByText('用户收藏评分分布')).toBeInTheDocument();
     expect(await screen.findByText('8 分')).toBeInTheDocument();
-    // 7 番剧自身评分分布（与 6 不同口径）
+
     expect(screen.getByText('番剧自身评分分布')).toBeInTheDocument();
     expect(await screen.findByText('9 分')).toBeInTheDocument();
-    // 8 番剧导入状态分布
+
     expect(screen.getByText('番剧导入状态分布')).toBeInTheDocument();
     expect(await screen.findByText('待导入')).toBeInTheDocument();
     expect(screen.getByText('已导入')).toBeInTheDocument();
-    // 9 导入记录
+
     expect(screen.getByText('导入记录')).toBeInTheDocument();
     expect(await screen.findByText('导入记录总数')).toBeInTheDocument();
-    expect(screen.getByText('100')).toBeInTheDocument(); // overview.importCount
-    expect(screen.getByText('18')).toBeInTheDocument(); // importSucceeded
-    expect(screen.getByText('2')).toBeInTheDocument(); // importFailed
+    expect(screen.getByText('100')).toBeInTheDocument();
+    expect(screen.getByText('18')).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument();
   });
 
   it('默认 30 天，切换 7/90 天发起对应 trends(days) 请求并刷新描述', async () => {
@@ -171,7 +169,7 @@ describe('Dashboard 九槽位真实数据映射', () => {
     renderDashboard();
 
     expect(await screen.findByText('导入记录总数')).toBeInTheDocument();
-    // 导入卡片已有值（0），不是空态
+
     expect(screen.queryByText('暂无数据')).not.toBeInTheDocument();
   });
 });
@@ -204,10 +202,9 @@ describe('Dashboard 逐卡三态', () => {
     api.hot.mockResolvedValue(hot);
     renderDashboard();
 
-    // 趋势卡失败
     expect(await screen.findByText('趋势加载中…')).toBeInTheDocument();
     expect(await screen.findByText('加载失败，请稍后重试')).toBeInTheDocument();
-    // 其他卡仍有数据
+
     expect(await screen.findByText('芙')).toBeInTheDocument();
     expect(await screen.findByText('今日运营')).toBeInTheDocument();
   });
@@ -245,7 +242,7 @@ describe('导入卡片双依赖状态', () => {
 
     const card = (await screen.findByText('导入记录')).closest('[data-slot="card"]')!;
     expect(await within(card as HTMLElement).findByText('加载失败，请稍后重试')).toBeInTheDocument();
-    // 不拼出误导性的部分总览
+
     expect(within(card as HTMLElement).queryByText('导入记录总数')).not.toBeInTheDocument();
   });
 });

@@ -3,8 +3,6 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import NotFound from '@/pages/NotFound';
 
-// 路由表里 `*` 指向本页（client/src/router.tsx）；这里固定该叶子路由，
-// 断言页面自身渲染与两个跳转目标的 href，不重复覆盖已在 typecheck/构建期生效的懒加载接线。
 function renderNotFound() {
   return render(
     <MemoryRouter initialEntries={['/definitely-not-a-page']}>

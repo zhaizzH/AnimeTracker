@@ -18,28 +18,28 @@ const SORTS = [
 ];
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const ALL = '__all__';
-// 四个可写进 URL 的筛选字段；默认值在 URL 缺省时生效、不写入地址栏
+
 const FILTER_KEYS = ['sort', 'order', 'year', 'weekday'] as const;
 type FilterKey = (typeof FILTER_KEYS)[number];
 const FILTER_DEFAULTS: Record<FilterKey, string | undefined> = { sort: 'score', order: 'desc', year: undefined, weekday: undefined };
-// 非法数值（?year=abc）当未筛选：NaN 带进 queryKey/请求参数会直接打到后端
+
 function toNum(value: string | null): number | undefined {
   if (!value) return undefined;
   const n = Number(value);
   return Number.isFinite(n) ? n : undefined;
 }
-// 折叠时按热度展示的标签数，其余收入“展开全部”
+
 const TAG_LIMIT = 12;
 
 export default function AnimeIndex() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
-  // 标签以 URL 为唯一来源：详情页标签链接直达 /anime?tag=x，切换标签无需组件重挂载即可生效
+
   const selectedTags = params.getAll('tag');
   const [keyword, setKeyword] = useState(q);
-  // q 只在提交时变，同步是幂等的；用 key={q} 重挂会丢输入焦点
+
   useEffect(() => setKeyword(q), [q]);
-  // 筛选以 URL 为唯一来源（与本文件既有约定一致）：四个字段都从 params 派生，默认值不在 URL 时生效
+
   const sort = params.get('sort') ?? 'score';
   const order = params.get('order') === 'asc' ? 'asc' : 'desc';
   const year = toNum(params.get('year'));
@@ -48,7 +48,7 @@ export default function AnimeIndex() {
 
   const { data: tags } = useQuery({ queryKey: ['tags'], queryFn: tagsApi.list });
   const { data: years } = useQuery({ queryKey: ['subjects', 'years'], queryFn: subjectsApi.years });
-  // queryKey 用原始标量：对象每次渲染都是新引用，标量天然稳定，且漏字段会让换筛选不重查
+
   const { data, isLoading } = useQuery({
     queryKey: ['subjects', 'search', q, sort, order, year, weekday, page, selectedTags],
     queryFn: () =>
@@ -64,8 +64,6 @@ export default function AnimeIndex() {
       }),
   });
 
-  // 以当前 params 为底重建：保留 q/tag 等未提及的键；默认值不写进 URL，保持地址栏干净
-  // 筛选值用字符串（与 URL 编码一致），page 用数字（翻页回调直接给数字）
   const nav = (patch: Partial<Record<FilterKey | 'q', string | undefined>> & { tags?: string[]; page?: number } = {}) => {
     const next = new URLSearchParams(params);
     const text = patch.q ?? q;
@@ -83,12 +81,12 @@ export default function AnimeIndex() {
       if (value == null || value === FILTER_DEFAULTS[key]) next.delete(key);
       else next.set(key, value);
     });
-    // 筛选与标签变更都回第 1 页；翻页本身（只传 page）不被重置
+
     const resetsPage = touchedFilter || patch.tags != null || patch.q != null;
     next.set('page', String(patch.page ?? (resetsPage ? 1 : page)));
     setParams(next);
   };
-  // 展开与搜索词只是视图状态，不进 URL；已选标签始终置顶，避免 URL 带入的冷门标签被折叠隐藏
+
   const [tagsExpanded, setTagsExpanded] = useState(false);
   const [tagQuery, setTagQuery] = useState('');
   const searchingTags = tagQuery.trim().length > 0;
@@ -97,15 +95,15 @@ export default function AnimeIndex() {
   const visibleTags = useMemo(() => {
     if (!tags) return [];
     const kw = tagQuery.trim();
-    // 已选恒显：保证任何情况下都能看到并取消自己的筛选
+
     const pinned = tags.filter((t) => selectedTags.includes(t.name));
-    // 搜索时全量匹配而不截断，否则想找的标签可能被 Top-N 挡在结果外，搜了也搜不到
+
     const rest = tags.filter((t) => !selectedTags.includes(t.name) && (!kw || t.name.includes(kw)));
     if (searchingTags || tagsExpanded) return [...pinned, ...rest];
-    // filter 已返回新数组，sort 就地排序不会改动 query 缓存
+
     return [...pinned, ...rest.sort((a, b) => b.count - a.count).slice(0, TAG_LIMIT)];
   }, [tags, tagsExpanded, selectedTags, tagQuery, searchingTags]);
-  // 搜索时可见项是匹配子集，不能再拿总数差当“被折叠数”，否则会误报“展开全部 N 个”
+
   const hiddenTagCount = searchingTags ? 0 : (tags?.length ?? 0) - visibleTags.length;
 
   const toggleTag = (name: string) => {
@@ -173,7 +171,7 @@ export default function AnimeIndex() {
 
         <Button variant="outline" onClick={reset}>重置</Button>
 
-        {/* 标签多选：shadcn Select 不原生支持 multiple，改用可切换的胶囊按钮，语义等价且可键盘操作 */}
+        {}
         {tags && tags.length > 0 && (
           <div className="-mx-4 mt-4 w-full space-y-2 border-t px-4 pt-3">
             {showTagSearch && (
@@ -201,7 +199,7 @@ export default function AnimeIndex() {
               </InputGroup>
             )}
 
-            {/* 内层限高滚动：标签再多也不会把下面的结果网格顶出视口，缓解“展开后全部弹出” */}
+            {}
             <div
               className="flex max-h-[7.5rem] flex-wrap items-start gap-2 overflow-y-auto"
               role="group"

@@ -20,14 +20,12 @@ import { FloatingPaths } from '@shared/components/floating-paths';
 
 type Mode = 'login' | 'register';
 
-/** 左侧品牌面板介绍站点能力；文案对齐产品定位（番剧索引 / 追番进度 / 更新日程）。 */
 const HIGHLIGHTS = [
   { icon: LayoutGridIcon, title: '番剧索引', desc: '按标签、年份与评分筛选想看的作品' },
   { icon: BookmarkIcon, title: '追番进度', desc: '收藏、评分与看到第几集，一处记录' },
   { icon: CalendarDaysIcon, title: '更新日程', desc: '每周放送表，追的新番更新不再错过' },
 ];
 
-// 表单字段：label + （可选的输入框前缀图标）+ 控件，统一间距与 a11y 关联。
 function AuthField({
   id,
   label,
@@ -54,12 +52,6 @@ function AuthField({
   );
 }
 
-/**
- * 登录 / 注册面板。
- *
- * 基于 `@efferd/auth-5`，按本项目契约改造：同一个面板内切换登录与注册；
- * 不提供第三方登录（后端只有用户名/邮箱 + 密码的本地账号）；左侧品牌区改为站点能力简介。
- */
 export function AuthPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -105,7 +97,7 @@ export function AuthPage() {
     } catch (err) {
       const failure = err as Error & { status?: number; data?: { field?: string } };
       setError(failure.message);
-      // 邮箱已被注册只可能是「上次注册没走完验证」，不是可换名解决的错误，给一条去重发验证码的出路
+
       if (failure.status === 409 && failure.data?.field === 'email') setEmailConflict(true);
     } finally {
       setBusy(false);
@@ -146,7 +138,7 @@ export function AuthPage() {
       </div>
 
       <div className="relative flex min-h-screen flex-col justify-center px-8 py-12">
-        {/* Top Shades */}
+        {}
         <div aria-hidden className="absolute inset-0 isolate -z-10 opacity-60 contain-strict">
           <div className="absolute top-0 right-0 h-320 w-140 -translate-y-87.5 rounded-full bg-[radial-gradient(68.54%_68.72%_at_55.02%_31.46%,--theme(--color-foreground/.06)_0,hsla(0,0%,55%,.02)_50%,--theme(--color-foreground/.01)_80%)]" />
           <div className="absolute top-0 right-0 h-320 w-60 rounded-full bg-[radial-gradient(50%_50%_at_50%_50%,--theme(--color-foreground/.04)_0,--theme(--color-foreground/.01)_80%,transparent_100%)] [translate:5%_-50%]" />
@@ -274,7 +266,7 @@ export function AuthPage() {
 
           <p className="text-muted-foreground text-xs">
             继续即表示你同意本站的
-            {/* 条款页尚未上线：用 button 占位，避免 href="#" 把键盘与读屏用户带进空跳转。 */}
+            {}
             <button type="button" className="underline underline-offset-4 hover:text-primary">
               服务条款
             </button>

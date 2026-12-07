@@ -3,7 +3,6 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TagChip, tagChipClass } from '@/components/TagChip';
 
-// 索引页与详情页共用这一份样式；此处锁住胶囊的语义，防止单侧改样式后两页漂移
 describe('TagChip 样式契约', () => {
   it('未选中：胶囊外形 + 悬浮态', () => {
     const cls = tagChipClass(false);

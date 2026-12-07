@@ -2,13 +2,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AgentChatApi, useAgentChat } from './useAgentChat';
 
-/** 真实 404 来自 axios，一定带 status；裸 Error 会被 hook 当成「状态未知」。 */
 const notFound = () => Object.assign(new Error('404'), { status: 404 });
 
 const streamSseMock = vi.hoisted(() => vi.fn());
 vi.mock('../auth/stream', () => ({ streamSseWithAuth: streamSseMock }));
-// 裸 streamSse 一律抛错：hook 必须走 streamSseWithAuth（带 401 刷新闭环）。
-// 这样「有人把调用改回 streamSse」会立刻转红，而不是悄悄绕过刷新。
+
 vi.mock('../sse', async () => {
   const actual = await vi.importActual<typeof import('../sse')>('../sse');
   return {
@@ -32,10 +30,6 @@ const createApi = (): AgentChatApi => ({
 
 type OnEvent = (data: string) => void;
 
-/**
- * 渲染 hook → ready → 发一条消息，返回喂帧能力与调用序列。
- * 序列同时记录 stopRun 与 abort 事件，用于断言「先停 run 再断连」。
- */
 async function setup() {
   const seq: string[] = [];
   const api = createApi();

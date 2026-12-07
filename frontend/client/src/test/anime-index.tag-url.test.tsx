@@ -19,12 +19,10 @@ const tags = [
   { id: 2, name: '治愈', count: 3 },
 ];
 
-// 真实 router 暴露当前地址：断言「地址栏同步」而不是只看 mock 参数。
 function LocationProbe() {
   return <output aria-label="当前地址">{useLocation().search}</output>;
 }
 
-// 模拟 SPA 内的外部导航（如详情页标签链、agent 导航）：组件不重挂载，只换 params
 function NavButton({ to }: { to: string }) {
   const navigate = useNavigate();
   return <button type="button" onClick={() => navigate(to)}>外部跳转</button>;
@@ -134,7 +132,6 @@ describe('AnimeIndex 界面随操作真实变化（D4 四条）', () => {
     search.mockReset();
   });
 
-  // mock 必须真的按 year 分支返回不同集合，否则「列表真的换了」测不出来
   const searchByYear = () =>
     search.mockImplementation((p: { year?: number }) =>
       Promise.resolve({
@@ -144,7 +141,7 @@ describe('AnimeIndex 界面随操作真实变化（D4 四条）', () => {
         size: 24,
       }),
     );
-  // D4 指定形态：SubjectGrid 骨架卡片的 aria-hidden 容器（页面其它 aria-hidden 装饰不算，故要求容器内含 skeleton）
+
   const skeletons = () =>
     [...document.querySelectorAll('[aria-hidden="true"]')].filter((el) => el.querySelector('[data-slot="skeleton"]'));
 
@@ -186,7 +183,6 @@ describe('AnimeIndex 界面随操作真实变化（D4 四条）', () => {
     await user.click(screen.getByRole('combobox', { name: '年份' }));
     await user.click(await screen.findByRole('option', { name: '2022' }));
 
-    // 新请求 pending 期间：骨架在场、旧卡片已撤
     await waitFor(() => expect(skeletons().length).toBeGreaterThan(0));
     expect(screen.queryByText('旧列表的番')).not.toBeInTheDocument();
 
@@ -245,7 +241,7 @@ describe('AnimeIndex 标签筛选以 URL 为源', () => {
 });
 
 describe('AnimeIndex 标签折叠', () => {
-  // 16 个标签，count 递减；冷门标签 '冷门' 排在最后
+
   const many = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: `标签${i}`, count: 100 - i }));
   const cold = { id: 99, name: '冷门', count: 0 };
 
@@ -296,7 +292,7 @@ describe('AnimeIndex 标签搜索', () => {
     expect(await screen.findByRole('button', { name: '标签0 (100)' })).toBeInTheDocument();
 
     await user.type(screen.getByRole('textbox', { name: '搜索标签' }), '冷门');
-    // '冷门' 排在第 16 位、默认被折叠，搜索必须能把它捞出来
+
     expect(screen.getByRole('button', { name: '冷门 (0)' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '标签0 (100)' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '展开全部 16 个标签' })).not.toBeInTheDocument();
@@ -308,7 +304,7 @@ describe('AnimeIndex 标签搜索', () => {
     await waitFor(() => expect(tagArg()).toEqual(['冷门']));
 
     await user.type(await screen.findByRole('textbox', { name: '搜索标签' }), '标签0');
-    // 关键词不匹配 '冷门'，但它是当前筛选条件，必须钉住以便取消
+
     expect(screen.getByRole('button', { name: '冷门 (0)' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '标签0 (100)' })).toBeInTheDocument();
   });

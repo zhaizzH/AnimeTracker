@@ -26,12 +26,11 @@ vi.mock('@shared', async (importOriginal) => {
 });
 vi.mock('sonner', () => ({ toast: { warning: toastWarning, success: vi.fn(), error: vi.fn() } }));
 
-// provider 内的 onUiAction 用 useNavigate，必须放在 Router 里
 const chat = () => <MemoryRouter><AgentChatProvider><AgentConversation /></AgentChatProvider></MemoryRouter>;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // base 是跨用例共享对象，必须显式复位，否则上一条的 notice 会漏进下一条
+
   base.notice = null;
   base.runFailed = false;
 });
@@ -51,7 +50,6 @@ describe('一次性提示与会话级状态', () => {
     const { rerender } = render(<MemoryRouter><AgentChatProvider><AgentConversation key="a" /></AgentChatProvider></MemoryRouter>);
     expect(toastWarning).toHaveBeenCalledTimes(1);
 
-    // 模拟离开对话页再回来：provider 不动，只有面板换了一次实例
     rerender(<MemoryRouter><AgentChatProvider><AgentConversation key="b" /></AgentChatProvider></MemoryRouter>);
 
     expect(toastWarning).toHaveBeenCalledTimes(1);

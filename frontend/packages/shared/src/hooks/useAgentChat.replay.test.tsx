@@ -3,13 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AgentChatApi, useAgentChat } from './useAgentChat';
 import { SseAbortError, SseError } from '../sse';
 
-/** 真实 404 来自 axios，一定带 status；裸 Error 会被 hook 当成「状态未知」。 */
 const notFound = () => Object.assign(new Error('404'), { status: 404 });
 
 const streamSseMock = vi.hoisted(() => vi.fn());
 vi.mock('../auth/stream', () => ({ streamSseWithAuth: streamSseMock }));
-// 裸 streamSse 一律抛错：hook 必须走 streamSseWithAuth（带 401 刷新闭环）。
-// 这样「有人把调用改回 streamSse」会立刻转红，而不是悄悄绕过刷新。
+
 vi.mock('../sse', async () => {
   const actual = await vi.importActual<typeof import('../sse')>('../sse');
   return {
@@ -20,7 +18,6 @@ vi.mock('../sse', async () => {
 
 type OnEvent = (data: string) => void;
 
-/** 历史里已有一条 user + 一条 assistant，模拟「刷新前已落库的部分回答」。 */
 const HISTORY = [
   { role: 'user', content: '你好' },
   { role: 'assistant', content: '历史正文' },
@@ -43,7 +40,6 @@ const answer = (text: string) => JSON.stringify({ type: 'answer', content: { tex
 const toolStart = (name: string) => JSON.stringify({ type: 'function_call', content: { name, state: 'start' } });
 const end = () => JSON.stringify({ content: {}, is_end: true });
 
-/** 挂载 hook，把 streamSse 每次订阅的 onEvent 收进数组，等回放订阅建立后返回。 */
 async function setup(api: AgentChatApi, options?: Parameters<typeof useAgentChat>[1]) {
   const fed: OnEvent[] = [];
   const ends: (() => void)[] = [];
@@ -54,7 +50,7 @@ async function setup(api: AgentChatApi, options?: Parameters<typeof useAgentChat
   const { result, unmount } = renderHook(() => useAgentChat(api, options));
   await waitFor(() => expect(result.current.ready).toBe(true));
   const feed = (data: string, index = 0) => act(() => { fed[index](data); });
-  /** 让第 index 次订阅正常结束（无 is_end），模拟中间层掐断。 */
+
   const finish = (index = 0) => act(() => { ends[index](); });
   const assistants = () => result.current.messages.filter((m) => m.role === 'assistant');
   return { api, result, unmount, feed, finish, assistants, fed };
@@ -75,7 +71,6 @@ describe('useAgentChat 刷新/切会话回放', () => {
     expect(opts.method).toBe('GET');
     expect(opts.body).toBeUndefined();
 
-    // 回放重推全量事件：新气泡从空开始累加，历史气泡不被改写，正文不拼两遍
     feed(answer('历史正文'));
     feed(answer('继续生成'));
 
@@ -91,12 +86,11 @@ describe('useAgentChat 刷新/切会话回放', () => {
 
     await waitFor(() => expect(streamSseMock).toHaveBeenCalledTimes(1));
     feed(answer('很长'.repeat(500)));
-    // 流没收到 is_end 就结束（中间层掐断）→ 用帧数 1 续订，而不是字符数 1000+
+
     finish(0);
     await waitFor(() => expect(streamSseMock).toHaveBeenCalledTimes(2));
     expect((streamSseMock.mock.calls[1][0] as { url: string }).url).toBe('/agent/runs/run-1/stream?after=1');
 
-    // 第二次订阅也在没有 is_end 的情况下结束 → 续订上限生效，不会第三次订阅
     finish(1);
     await act(async () => { await Promise.resolve(); });
     expect(streamSseMock).toHaveBeenCalledTimes(2);
@@ -120,7 +114,7 @@ describe('useAgentChat 刷新/切会话回放', () => {
     const { feed, assistants } = await setup(api, { onUiAction });
 
     await waitFor(() => expect(streamSseMock).toHaveBeenCalledTimes(1));
-    // 正向基线：同一订阅里的 answer 帧确实落正文
+
     feed(answer('正文'));
     feed(JSON.stringify({
       type: 'ui_action',
@@ -152,10 +146,9 @@ describe('useAgentChat 刷新/切会话回放', () => {
     await waitFor(() => expect(streamSseMock).toHaveBeenCalledTimes(1));
     feed(JSON.stringify({ type: 'status', content: { state: 'warning', message: '缓冲已截断-独特标记' } }));
 
-    // 一次性提示走 notice（两端转 toast），不再写进会话历史
     expect(result.current.notice?.text).toContain('缓冲已截断-独特标记');
     expect(result.current.messages.some((m) => m.content.includes('缓冲已截断-独特标记'))).toBe(false);
-    // 截断后 after 无法再与后端 buffer_start 对齐：不再续订，避免重放已收帧
+
     expect(streamSseMock).toHaveBeenCalledTimes(1);
   });
 
@@ -165,7 +158,7 @@ describe('useAgentChat 刷新/切会话回放', () => {
 
     await waitFor(() => expect(result.current.runFailed).toBe(true));
     expect(streamSseMock).not.toHaveBeenCalled();
-    // 会话级状态，不掺进消息列表：历史仍只有那两条
+
     expect(result.current.messages).toHaveLength(2);
   });
 
@@ -204,7 +197,7 @@ describe('useAgentChat 刷新/切会话回放', () => {
 
   it('切会话取消在途回放，旧 run 的帧不写进新会话', async () => {
     const api = createApi({ run_id: 'run-1', status: 'running' });
-    // session-2 没有 run：切过去只读历史，不起新订阅
+
     vi.mocked(api.sessionRun).mockImplementation((id: string) =>
       id === 'session-1' ? Promise.resolve({ run_id: 'run-1', status: 'running' }) : Promise.reject(notFound()));
     const { result, fed } = await setup(api);
@@ -214,11 +207,11 @@ describe('useAgentChat 刷新/切会话回放', () => {
     await act(async () => { await result.current.select('session-2'); });
 
     expect(signal.aborted).toBe(true);
-    // 旧订阅的帧即便迟到也不再落进新会话
+
     act(() => { fed[0](answer('旧 run 的脏帧')); });
     expect(result.current.messages.map((m) => m.content)).toEqual(['你好', '历史正文']);
     expect(result.current.streaming).toBe(false);
-    // 工具步骤是跨气泡共享的 state：迟到帧若不做在位判断，会把旧 run 的工具塞进新会话工具栏
+
     act(() => { fed[0](toolStart('search_subjects')); });
     expect(result.current.tools).toEqual([]);
   });
@@ -238,7 +231,7 @@ describe('useAgentChat 刷新/切会话回放', () => {
   it('回放中主动停止保留已生成正文，只收掉空气泡', async () => {
     const api = createApi({ run_id: 'run-1', status: 'running' });
     const fed: OnEvent[] = [];
-    // abort 时真的以 SseAbortError 拒绝，否则走不到「收气泡」那段代码，断言会恒绿。
+
     streamSseMock.mockImplementation((opts: { onEvent: OnEvent; signal?: AbortSignal }) => {
       fed.push(opts.onEvent);
       return new Promise<void>((_, reject) => {
@@ -259,7 +252,7 @@ describe('useAgentChat 刷新/切会话回放', () => {
 
   it('旧 send 的 finally 不会清掉回放刚接管的 streaming 与 run_id', async () => {
     const api = createApi({ run_id: 'run-1', status: 'running' });
-    // session-1 无 run（纯历史），session-2 有 running run → 切过去由回放接管
+
     vi.mocked(api.sessionRun).mockImplementation((id: string) =>
       id === 'session-2' ? Promise.resolve({ run_id: 'run-1', status: 'running' }) : Promise.reject(notFound()));
     const fed: OnEvent[] = [];
@@ -271,12 +264,11 @@ describe('useAgentChat 刷新/切会话回放', () => {
     const { result } = renderHook(() => useAgentChat(api));
     await waitFor(() => expect(result.current.ready).toBe(true));
 
-    // 起一条实时流（不会自己结束），随后切到有 running run 的会话
     act(() => { void result.current.send('问题'); });
     await waitFor(() => expect(fed.length).toBe(1));
     await act(async () => { await result.current.select('session-2'); });
     await waitFor(() => expect(fed.length).toBe(2));
-    // 旧实时流这时才收尾（abort 触发的 finally）——不得把回放状态清掉
+
     await act(async () => { ends[0](); await Promise.resolve(); });
 
     expect(result.current.streaming).toBe(true);
@@ -298,7 +290,7 @@ describe('useAgentChat 刷新/切会话回放', () => {
     const api = createApi();
     let resolveSlow: (v: Record<string, unknown>[]) => void = () => {};
     let call = 0;
-    // 第一次（挂载）故意挂住；之后的刷新立刻返回新列表
+
     vi.mocked(api.listSessions).mockImplementation(() => {
       call += 1;
       if (call === 1) return new Promise((resolve) => { resolveSlow = resolve as (v: Record<string, unknown>[]) => void; });
@@ -306,11 +298,10 @@ describe('useAgentChat 刷新/切会话回放', () => {
     });
 
     const { result } = renderHook(() => useAgentChat(api));
-    // 删会话会触发第二处刷新，不需要 ready
+
     await act(async () => { await result.current.remove('other'); });
     await waitFor(() => expect(result.current.sessions.map((s) => s.id)).toEqual(['new']));
 
-    // 挂载那次现在才返回：必须被序号守卫丢弃
     await act(async () => { resolveSlow([{ session_id: 'old' }]); await Promise.resolve(); });
 
     expect(result.current.sessions.map((s) => s.id)).toEqual(['new']);

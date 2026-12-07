@@ -3,13 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AgentChatApi, useAgentChat } from './useAgentChat';
 import { SseError } from '../sse';
 
-/** 真实 404 来自 axios，一定带 status；裸 Error 会被 hook 当成「状态未知」。 */
 const notFound = () => Object.assign(new Error('404'), { status: 404 });
 
 const streamSseMock = vi.hoisted(() => vi.fn());
 vi.mock('../auth/stream', () => ({ streamSseWithAuth: streamSseMock }));
-// 裸 streamSse 一律抛错：hook 必须走 streamSseWithAuth（带 401 刷新闭环）。
-// 这样「有人把调用改回 streamSse」会立刻转红，而不是悄悄绕过刷新。
+
 vi.mock('../sse', async () => {
   const actual = await vi.importActual<typeof import('../sse')>('../sse');
   return {
@@ -33,7 +31,6 @@ const createApi = (): AgentChatApi => ({
   health: vi.fn().mockResolvedValue('ok'),
 });
 
-/** 后端并发拒绝：同一会话已有 running run。 */
 const conflictError = () =>
   new SseError('Agent 流式请求失败（409）', {
     status: 409,
@@ -44,10 +41,6 @@ const conflictError = () =>
     },
   });
 
-/**
- * 首条 /stream 以 409 拒绝，之后的重发挂起不结束（模拟新 run 正常生成中）。
- * 这样「发送相关请求次数」可以直接用 streamSseMock 的调用次数断言。
- */
 async function setupConflict(history: Array<{ role: string; content: string }> = []) {
   const api = createApi();
   vi.mocked(api.history).mockResolvedValue(history as never);
@@ -74,9 +67,8 @@ describe('useAgentChat 409 并发冲突', () => {
   it('409 进入选择态：带出后端 active_run_id，不留半条气泡，也不吞掉原文', async () => {
     const { api, result } = await setupConflict();
 
-    // 判据来自结构化字段，不依赖中文文案
     expect(result.current.conflict).toEqual({ activeRunId: 'run-active', status: 'running', capabilities: ['interrupt'], text: '被拒绝的问题' });
-    // 用户气泡与空气泡都不留；也没有把「中断」文案写进正文
+
     expect(result.current.messages).toEqual([]);
     expect(result.current.streaming).toBe(false);
     expect(api.stopRun).not.toHaveBeenCalled();
@@ -100,7 +92,7 @@ describe('useAgentChat 409 并发冲突', () => {
 
     expect(api.stopRun).toHaveBeenCalledWith('run-active');
     expect(order).toEqual(['stopRun', 'stream:/agent/stream']);
-    // 重发用的是同一段文本
+
     expect(api.streamBody).toHaveBeenLastCalledWith('被拒绝的问题', 'session-1');
     expect(result.current.conflict).toBeNull();
   });
@@ -127,7 +119,6 @@ describe('useAgentChat 409 并发冲突', () => {
     expect(result.current.messages).toEqual([]);
   });
 
-  // 语义反转：活跃 run 还在时重发必然再 409，只能原地重试，不能自动再发。
   it('停活跃 run 失败时不重发：面板与原文保留，并给出内联错误', async () => {
     const { api, result } = await setupConflict();
     vi.mocked(api.stopRun).mockRejectedValue(new Error('503'));
@@ -154,7 +145,6 @@ describe('useAgentChat 409 并发冲突', () => {
     await choose(result, 'interrupt');
     await waitFor(() => expect(result.current.conflict?.error).toBe('无法打断当前回答，请稍后重试'));
 
-    // 重试挂起期间清 error 那一行只能在 act 内部观察到，这里不做断言（属已知不可测窗口）。
     await choose(result, 'interrupt');
     await waitFor(() => expect(streamSseMock).toHaveBeenCalledTimes(2));
     expect(api.stopRun).toHaveBeenCalledTimes(2);
@@ -167,7 +157,6 @@ describe('useAgentChat 409 并发冲突', () => {
     vi.mocked(api.stopRun).mockImplementation(() => new Promise<void>((resolve) => { releaseStop = resolve; }));
     streamSseMock.mockImplementation(() => new Promise<void>(() => {}));
 
-    // setConflict(null) 是异步 state：两次同步点击都会读到旧 conflict，同步锁必须拦住第二次。
     await act(async () => {
       const first = result.current.resolveConflict('interrupt');
       const second = result.current.resolveConflict('interrupt');
@@ -204,7 +193,7 @@ describe('409 收回的范围', () => {
     ]);
 
     expect(result.current.conflict?.activeRunId).toBe('run-active');
-    // 历史两条仍在，本次的半成品被收回（否则 history 会被 setMessages([]) 抹掉也能过测）
+
     expect(result.current.messages.map((m) => m.content)).toEqual(['更早的问题', '更早的回答']);
   });
 });

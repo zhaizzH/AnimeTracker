@@ -55,7 +55,6 @@ describe('Logs', () => {
 
     await u.click(screen.getByRole('button', { name: 'LOGIN' }));
 
-    // 点击 action 后：筛选带回 action，页码重置为 1
     await waitFor(() =>
       expect(adminLogsApi.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ page: 1, action: 'LOGIN' }),

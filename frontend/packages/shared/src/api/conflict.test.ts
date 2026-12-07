@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { SseError } from '../sse';
 import { asRunConflict } from './conflict';
 
-/** 后端 409 统一信封（Java 代理层）。 */
 const ENVELOPE = {
   code: 409,
   message: '当前会话已有进行中的对话',

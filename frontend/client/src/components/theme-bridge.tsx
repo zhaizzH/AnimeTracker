@@ -30,7 +30,7 @@ export function ThemeBridge() {
     const root = document.documentElement;
     root.classList.toggle('dark', resolved === 'dark');
     root.style.colorScheme = resolved;
-    // 移动端地址栏取色跟随主题（shadcn neutral 的 background 取值）。
+
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#0A0A0A' : '#FFFFFF');
   }, [resolved]);

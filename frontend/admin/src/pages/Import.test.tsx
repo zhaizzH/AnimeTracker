@@ -45,7 +45,7 @@ describe('Import', () => {
 
     expect(await screen.findByText('最近导入：2026-07-02')).not.toBeNull();
     expect(screen.getByText('成功 5 · 失败 1')).not.toBeNull();
-    // 轮询配置：确认 query 以 3000ms 间隔注册
+
     const opts = qc.getQueryCache().findAll({ queryKey: ['import-status'] })[0]?.options;
     expect((opts as { refetchInterval?: number })?.refetchInterval).toBe(3000);
   });
@@ -55,7 +55,7 @@ describe('Import', () => {
     adminImportApi.status.mockResolvedValue({
       lastImportedAt: '2026-07-02', completedCount: 5, failedCount: 1, totalLogs: 6,
     });
-    // spy 必须在渲染前挂上：effect 在首次拿到 status 数据时就会触发。
+
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const spy = vi.spyOn(qc, 'invalidateQueries');
     render(
@@ -65,7 +65,7 @@ describe('Import', () => {
     );
 
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['import-records'] }));
-    // 失效后记录列表确实重新拉取
+
     await waitFor(() => expect(adminImportApi.records.mock.calls.length).toBeGreaterThan(1));
   });
 
@@ -75,8 +75,6 @@ describe('Import', () => {
     const u = userEvent.setup();
     renderImport();
 
-    // 默认 season：有季度选择器，无起始日期。
-    // 「季度」同时出现在列头与表单 label，用 combobox role 精确定位。
     expect(await screen.findByRole('combobox', { name: '季度' })).not.toBeNull();
     expect(screen.queryByLabelText('起始日期')).toBeNull();
 

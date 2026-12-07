@@ -1,11 +1,6 @@
 import type { ReactNode } from 'react';
 import { useAuthStatus } from '../hooks/useAuthStatus';
 
-// 本组件为 UI 无关外壳：不依赖主题上下文，也不假设消费应用自带 .auth-gate 样式。
-// 视觉一律走 shadcn 令牌的 CSS 变量（与 SubjectCard 同款约定）：内联样式里的 var() 会正常
-// 参与级联，故 .dark 翻转时自动跟随；逗号后的字面量是兜底，取值与亮色主题一致，
-// 仅在消费应用未定义令牌时生效。shared 无 Tailwind 依赖，两端也未 @source 本包，
-// 故此处不能用 utility class。
 const TOKEN = {
   background: 'var(--background, oklch(1 0 0))',
   foreground: 'var(--foreground, oklch(0.145 0 0))',
@@ -14,13 +9,11 @@ const TOKEN = {
   mutedForeground: 'var(--muted-foreground, oklch(0.556 0 0))',
   primary: 'var(--primary, oklch(0.205 0 0))',
   primaryForeground: 'var(--primary-foreground, oklch(0.985 0 0))',
-  // 原为 antd colorWarning 的赭黄；告警语义在 shadcn 里由 destructive 承担。
+
   destructive: 'var(--destructive, oklch(0.577 0.245 27.325))',
   fontSans: 'var(--font-sans, system-ui, sans-serif)',
 } as const;
 
-// 面板对齐 auth-shell（AuthShell 卡片为 rounded-xl border bg-card shadow-sm），
-// rounded-xl = radius-lg + 4px，故此处照抄该偏移，使恢复态与验证邮箱/找回密码等页面观感一致。
 const PANEL = {
   background: TOKEN.card,
   border: `1px solid ${TOKEN.border}`,
@@ -46,9 +39,7 @@ const SUBTITLE = {
   lineHeight: 1.6,
   color: TOKEN.mutedForeground,
 } as const;
-// 原为 antd <Result status="warning">，其图标为 fontSizeHeading3 * 3 = 72px、
-// 取色 colorWarning；antd 的警告图标本身是「实心圆 + 感叹号」。尺寸收到 56 以贴近
-// shadcn 空状态的比例。
+
 const ICON = {
   display: 'block',
   width: 56,
@@ -56,8 +47,7 @@ const ICON = {
   margin: '0 auto',
   color: TOKEN.destructive,
 } as const;
-// 对齐 shadcn Button 默认档：h-9 / rounded-md / px-4 / text-sm / font-medium，
-// 底色改用 primary 令牌（原为 antd 青色 #2DD4BF）。
+
 const RETRY = {
   marginTop: 20,
   height: 36,
@@ -89,7 +79,7 @@ export function AuthGate({ children, className }: { children: ReactNode; classNa
     textAlign: 'center',
     ...PANEL,
   } as const;
-  // checking 态的自绘 spinner：自包含实现，不依赖消费应用的外部动画规则。
+
   const spinnerStyle = {
     width: 32,
     height: 32,

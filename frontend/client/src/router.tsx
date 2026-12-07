@@ -4,7 +4,6 @@ import { Skeleton } from '@shared/ui/skeleton';
 import { ClientLayout } from './layouts/ClientLayout';
 import { RequireAuth, PublicOnly } from './guards';
 
-// fallback 与页面同宽居中，避免 chunk 加载时从无约束宽 Spinner 跳到 1100 窄容器。
 const withLoading = (el: React.ReactNode) => (
   <Suspense fallback={<div className="mx-auto w-full max-w-[1100px] p-6"><Skeleton className="mx-auto my-10 h-8 w-24" aria-hidden /></div>}>
     {el}
@@ -25,14 +24,14 @@ const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 export const router = createBrowserRouter([
-  // 认证页面独立于 AppShell：登录/注册等页面独占整屏，不渲染侧栏与顶栏。
+
   { path: '/login', element: <PublicOnly>{withLoading(<Login />)}</PublicOnly> },
-  // 注册已并入登录面板（同一面板内切换），保留旧路径并重定向。
+
   { path: '/register', element: <PublicOnly><Navigate to="/login" replace /></PublicOnly> },
   { path: '/verify-email', element: <PublicOnly>{withLoading(<VerifyEmail />)}</PublicOnly> },
   { path: '/forgot-password', element: <PublicOnly>{withLoading(<ForgotPassword />)}</PublicOnly> },
   { path: '/reset-password', element: <PublicOnly>{withLoading(<ResetPassword />)}</PublicOnly> },
-  // 未知路径渲染 404 页；放在 ClientLayout 外，未登录访问也不被重定向。
+
   { path: '*', element: withLoading(<NotFound />) },
   {
     path: '/',

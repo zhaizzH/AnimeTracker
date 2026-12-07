@@ -11,8 +11,6 @@ function mockStatus(status: 'checking' | 'retryable-error' | 'ready') {
   vi.mocked(useAuthStatus).mockReturnValue({ status, retry } as never);
 }
 
-// AuthGate 被 client 与 admin 共用，且 shared 无 Tailwind 依赖，
-// 样式只能走 shadcn 令牌的内联 CSS 变量；此处锁住「不残留旧暖纸色值」与令牌引用。
 describe('AuthGate 视觉对齐 shadcn 令牌', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -35,7 +33,6 @@ describe('AuthGate 视觉对齐 shadcn 令牌', () => {
     expect(shell.style.background).toContain('var(--background');
     expect(shell.style.color).toContain('var(--foreground');
 
-    // 旧实现的 '#F7F5F0' / '#23261F' 与 antd 青色 '#2DD4BF' 必须彻底消失
     const html = document.body.innerHTML;
     for (const legacy of ['#F7F5F0', '#23261F', '#2DD4BF', '#B58A3C', '#6E7266']) {
       expect(html).not.toContain(legacy);
@@ -48,7 +45,7 @@ describe('AuthGate 视觉对齐 shadcn 令牌', () => {
 
     const spinner = container.querySelector<HTMLElement>('.auth-gate__spinner')!;
     expect(spinner.style.borderTopColor).toContain('var(--primary');
-    // 动画名不能改：client/admin 的 index.css 按此名定义 keyframes
+
     expect(spinner.style.animation).toContain('auth-gate-spin');
   });
 

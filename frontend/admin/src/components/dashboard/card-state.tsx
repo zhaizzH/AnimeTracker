@@ -3,13 +3,8 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
-/**
- * 卡片三态的统一呈现。只承载「加载中 / 失败 / 空」的可见文本与 aria 语义，
- * 不参与数据获取，因此每张卡片可独立使用而互不影响。
- */
 export type CardState = 'loading' | 'error' | 'empty' | 'ready';
 
-/** 由查询状态与「成功但结果为空」推导出卡片状态。 */
 export function toCardState(opts: {
   isLoading: boolean;
   isError: boolean;
@@ -21,7 +16,6 @@ export function toCardState(opts: {
   return 'ready';
 }
 
-/** 多查询复合卡片：任一加载即加载，任一失败即失败，其后才看空态。 */
 export function toCompositeCardState(
   parts: Array<{ isLoading: boolean; isError: boolean }>,
   isEmpty: boolean,
@@ -65,7 +59,6 @@ export function CardStateNotice({
   );
 }
 
-/** 包裹卡片内容：三态时渲染提示，就绪时渲染 children。 */
 export function CardStateGate({
   state,
   children,

@@ -57,7 +57,7 @@ function TestApp({ initialEntry = '/subjects?tab=all' }: { initialEntry?: string
   return (
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
-        {/* ThemeBridge 由 main.tsx 挂在路由之上（登录/404 页也要跟随主题），测试里同层复现。 */}
+        {}
         <Route element={<><ThemeBridge /><Outlet /></>}>
           <Route path="/login" element={<div>登录页</div>} />
           <Route path="/*" element={<AdminLayout />}>

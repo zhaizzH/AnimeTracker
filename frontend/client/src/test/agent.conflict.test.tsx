@@ -38,10 +38,8 @@ vi.mock('@shared', async (importOriginal) => {
   };
 });
 
-/** 后端 409 的原文：未发出的文本留在选择态里，UI 负责恢复进输入框。 */
 const CONFLICT = { activeRunId: 'run-active', status: 'running', capabilities: ['interrupt'], text: '被打断的问题' } as State['conflict'];
 
-// provider 内的 onUiAction 用 useNavigate，必须放在 Router 里
 const chat = () => <MemoryRouter><AgentChatProvider><AgentConversation /></AgentChatProvider></MemoryRouter>;
 
 beforeEach(() => vi.clearAllMocks());
@@ -81,7 +79,6 @@ describe('client AgentConversation 的 409 冲突面板', () => {
     await u.click(screen.getByRole('button', { name: label }));
     expect(resolveConflict).toHaveBeenCalledWith(choice);
 
-    // 选择后 hook 清掉冲突 → 面板消失、输入框仍留有原文
     base.conflict = null;
     view.rerender(chat());
     await waitFor(() => expect(screen.queryByRole('group', { name: '会话已有回答在生成' })).toBeNull());
@@ -106,7 +103,7 @@ describe('client AgentConversation 的 409 冲突面板', () => {
 
     const btn = screen.getByRole('button', { name: '停止并发送' });
     expect(btn).toBeDisabled();
-    // title 挂在外层 span：disabled 的 button 不派发 hover，提示要由 span 承载
+
     expect(btn.closest('span')).toHaveAttribute('title', '当前无法打断');
   });
 

@@ -30,16 +30,11 @@ interface AgentChatContextValue {
 
 const AgentChatContext = createContext<AgentChatContextValue | null>(null);
 
-/**
- * 只接受站内绝对路径：`//` 与 `/\\` 都会被浏览器当成协议相对 URL 而跳去外站，`javascript:`
- * 等其它形式不以 `/` 开头。廉价兜底，不替代服务端的 action 白名单。
- */
 const isInternalPath = (path: string) => /^\/(?![/\\])/.test(path);
 
 export function AgentChatProvider({ children }: { children: ReactNode }) {
   const [enabled, setEnabled] = useState(false);
-  // 服务端下发 path，前端不重复实现 action→URL 映射（design D4）；非站内一律丢弃。
-  // 跳转顺序（标记 → 跳转 → 提示）由 useAgentNavigation 拥有，这里不再关心。
+
   const navigateAsAgent = useAgentNavigation();
   const onUiAction = (action: UiAction) => {
     const path = action.path;
@@ -48,8 +43,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
   };
   const chat = useAgentChat(clientAgentApi, { enabled, onUiAction });
   const activate = useCallback(() => setEnabled(true), []);
-  // 一次性提示在这里消费：provider 随布局常驻，而对话面板会随路由重挂载——
-  // 把 effect 放在面板里，离开再回来会把同一条旧提示再弹一次。
+
   useEffect(() => {
     if (chat.notice) toast.warning(chat.notice.text);
   }, [chat.notice]);
@@ -102,7 +96,7 @@ export function AgentConversation() {
 
   const onChoose = useCallback((choice: 'interrupt' | 'wait' | 'cancel') => void resolveConflict(choice), [resolveConflict]);
   const clearInput = useCallback(() => setInput(''), []);
-  // 409 的三条规则（禁用判据 / 原文回填 / 守卫）都由 shared 拥有；本文件只管接线与外观。
+
   const { interruptBlocked, canSubmit, choose } = useConflictPanel({
     conflict,
     resolveConflict: onChoose,
@@ -151,8 +145,8 @@ export function AgentConversation() {
       {conflict && (
         <div role="group" aria-label="会话已有回答在生成" className="flex flex-wrap items-center gap-2 border-t p-2 text-sm">
           <span className="text-muted-foreground">{CONFLICT_COPY.title}</span>
-          {/* capabilities 缺失（null）是「不知道」，只有显式不含 interrupt 才禁用。 */}
-          {/* title 必须挂在外层 span：disabled 的 button 在 Chrome/Safari 不派发 hover，提示看不到。 */}
+          {}
+          {}
           <span title={interruptBlocked ? CONFLICT_COPY.interruptBlockedTitle : undefined}>
             <Button
               type="button"

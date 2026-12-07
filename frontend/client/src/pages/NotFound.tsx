@@ -9,10 +9,6 @@ import {
   EmptyTitle,
 } from '@shared/ui/empty';
 
-/**
- * 404 页。挂在两处：ClientLayout 内（保留侧栏/顶栏外壳）与 AuthShell 内（未登录时进入），
- * 因此高度用视口比例而非 min-h-screen，避免叠加外壳后溢出导致滚动条。
- */
 export default function NotFound() {
   return (
     <div className="relative flex min-h-[70vh] w-full items-center justify-center overflow-hidden">
