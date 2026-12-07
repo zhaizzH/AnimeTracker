@@ -42,6 +42,18 @@ jobs:
           node-version: 22
       - run: node scripts/dev/check-doc-facts.mjs
 
+  # 批量改写脚本自身的回归测试。这三个脚本是「注释删除」任务的一次性工具，
+  # 但判据（字符串/模板字符串/文本块/@tool docstring）每次复用都要重新推一遍。
+  # 2026-12-07 实施时至少踩中四次，全部靠手工发现——见 test_strip_comments.py 的用例注释。
+  tool-selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pytest scripts/dev/test_strip_comments.py -q
+
   backend-java:
     runs-on: ubuntu-latest
     steps:

@@ -62,4 +62,4 @@ CI 执行哪些步骤、各用什么版本，一律以 [`.github/workflows/ci.ym
 | `business-agent-module-design.md` | [java-modules-agent.md](./java-modules-agent.md) |
 | `agent-runtime-contract.md` | [agent-guidelines.md](./agent-guidelines.md#agent-角色提示词与流式输出契约) |
 | `logging-guidelines.md` | [error-handling.md](./error-handling.md#日志与可观测性规范) |
-| `java-javadoc-guidelines.md` | [quality-guidelines.md](./quality-guidelines.md#java-后端-javadoc-规范) |
+| `java-javadoc-guidelines.md` | [quality-guidelines.md](./quality-guidelines.md#代码注释)（2026-12-07 起不再要求 Javadoc，见 [ADR 0023](../adr/0023-no-code-comments.md)） |
