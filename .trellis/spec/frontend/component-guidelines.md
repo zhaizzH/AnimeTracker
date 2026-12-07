@@ -29,20 +29,23 @@
 ### 样式
 
 - **client 与 admin 使用同一套 UI 栈（shadcn/ui + Tailwind v4 + shadcn 令牌），不要引入其他 UI 库：**
-  - admin：shadcn/ui（`admin/src/components/ui/*`）+ Tailwind CSS v4 + shadcn 令牌。UI 基础使用 `components/ui` 下的 primitive，不要在新代码里引入其他 UI 库。
-  - client：与 admin 同栈——shadcn/ui（`client/src/components/ui/*`）+ Tailwind CSS v4 + shadcn 令牌，外壳为本应用自维护的 `client/src/components/app-shell.tsx`。
+  - 两端共用同一份 shadcn 派生原语：`packages/shared/src/ui/*`，以 `@shared/ui/<name>` 深路径导入。**不要在任何一端新建同名副本**（原语上提的判据与代价见 [ADR 0022](../adr/0022-ui-primitives-hoisted-to-shared.md)）。
+  - 只被单端使用且带端内依赖的原语留在本地：admin 的 `admin/src/components/ui/{chart,sheet,sidebar}.tsx`（依赖 `recharts`、`@/hooks/use-mobile`、sidebar 的 sheet 独占）。
+  - 新增原语一律加在 shared；要在某一端定制，改 shared 的实现，不要分叉。
+- **两端 `src/index.css` 必须保留 `@source "../../packages/shared/src";`。** Tailwind v4 不自动扫 workspace 包，删掉这行不会报错、测试也不会失败，只是 shared 里的 utility class 全部不生成，样式整体丢光。改动样式后要验这条链路只能靠真实浏览器（jsdom 对 CSS 完全无感）。
 - client 的页面样式使用 shadcn/Tailwind 令牌（`bg-background`、`text-foreground`、`text-muted-foreground`、`border` 等）；不要在组件中扩散大段重复 inline style。
 - 深色模式由两端的 `ThemeBridge` 同步 `html.dark` 与 `color-scheme`（唯一写入点）。`ThemeBridge` 挂在路由**之上**（`main.tsx`，`<ThemeBridge />` 与 `AuthGate`/`RouterProvider` 同级），不得挂进 `ClientLayout`/`AdminLayout`：挂进外壳会让外壳之外的路由（未登录的 login、`path: '*'` 的 404）拿不到 `html.dark`，表现为这些页面不跟随已保存的深浅色。
 - **`AgentChatProvider` 必须在 Router 之内**：它（`client/src/components/AgentChat.tsx`）内部调 `useNavigate` 执行 agent 导航，缺 Router 上下文时运行期直接抛 `useNavigate() may be used only in the context of a <Router>`。生产侧唯一挂载点是 `layouts/ClientLayout.tsx`（`router.tsx` 中 `path: '/'` 的 element，天然在 `RouterProvider` 内）；**新增测试或新布局挂它时一律包 `MemoryRouter`**，不要只包 `QueryClientProvider`。admin 不使用该 provider。
 - 两端均支持暗色（Tailwind `dark:` 变体 + `@custom-variant dark (&:is(.dark *))`），统一以 `html.dark` 为切换开关。
 - 令牌来源：各应用 `src/index.css` 的 `@theme inline` 块（shadcn CSS 变量，light/`.dark` 双套）；新颜色/圆角一律用令牌，不要硬编码色值。
 
-### UI 原语契约（admin）
+### UI 原语契约（shared）
 
-- `admin/src/components/ui/*` 是本仓库自己维护的 shadcn 派生代码，**不是**可随意上手的上游产物。当前只有 `button.tsx`（两端）用 `React.forwardRef`；`badge.tsx`、`breadcrumb.tsx` 是普通函数组件（`asChild ? Slot.Root : span/a`，不前向 ref），`input.tsx`、`textarea.tsx` 同样是普通函数组件。不要为了“统一”给它们加 ref。
-- 判据不是“是否导出了 ref 类型”，而是“消费方是否真的传 ref”。当前取消确认弹窗都写成 `<AlertDialogTrigger asChild><Button …/></AlertDialogTrigger>`（`AgentConfig`/`Subjects`/`Users`），而 `AlertDialogTrigger` 必须拿到子节点的 DOM ref 才能定位锚点，所以按钮必须前向 ref；`Badge`/`BreadcrumbLink` 虽也支持 `asChild`，但没有任何消费方给它们传 ref，因此保持不前向 ref。
+- `packages/shared/src/ui/*` 是本仓库自己维护的 shadcn 派生代码，**不是**可随意上手的上游产物。当前只有 `button.tsx` 用 `React.forwardRef`；`badge.tsx`、`breadcrumb.tsx` 是普通函数组件（`asChild ? Slot.Root : span/a`，不前向 ref），`input.tsx`、`textarea.tsx` 同样是普通函数组件。不要为了“统一”给它们加 ref。
+- 判据不是“是否导出了 ref 类型”，而是“消费方是否真的传 ref”。取消确认弹窗都写成 `<AlertDialogTrigger asChild><Button …/></AlertDialogTrigger>`（`AgentConfig`/`Subjects`/`Users`/`CollectionActions`），而 `AlertDialogTrigger` 必须拿到子节点的 DOM ref 才能定位锚点，所以按钮必须前向 ref；`Badge`/`BreadcrumbLink` 虽也支持 `asChild`，但没有任何消费方给它们传 ref，因此保持不前向 ref。
 - 新增任何 `<X asChild>` 组合（radix `Slot`）时，先确认 `<X>` 的子节点能把 ref 落到真实 DOM；否则改用 `<Button onClick>` 手动受控，或把 asChild 放到真正的前向 ref 组件上。
 - 该 ref 链在 jsdom 下不报错也不告警：未前向 ref 时 radix 只是拿不到锚点，jsdom 没有真实布局，测试仍会通过。因此**功能正常不等于契约成立**，判定只能靠读源码或真实浏览器。
+- shared 里的原语用到的运行时依赖必须在 `packages/shared/package.json` 声明（`radix-ui`、`class-variance-authority`、`lucide-react`、`clsx`、`tailwind-merge`），不能靠消费应用“碰巧”装了。`cn()` 归属 `packages/shared/src/lib/utils.ts`。
 
 ### 筛选卡片骨架（两端同构）
 

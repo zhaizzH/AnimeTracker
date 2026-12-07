@@ -1,6 +1,6 @@
 # 0021 — 前端「契约性视觉」下沉 shared，装饰件与 `ui` 原语层各端自持
 
-- **状态**：accepted
+- **状态**：superseded（「`ui/*` 原语层各端自持」一条被 [0022](./0022-ui-primitives-hoisted-to-shared.md) 取代；其余条款继续有效）
 - **记录日期**：2026-10-12
 - **相关规范**：[frontend/component-guidelines.md](../frontend/component-guidelines.md)、[frontend/directory-structure.md](../frontend/directory-structure.md)
 

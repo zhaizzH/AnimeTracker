@@ -7,9 +7,9 @@ frontend/
 ├── client/                    # 用户端 React，Vite :5173（shadcn/ui + Tailwind v4，外壳 components/app-shell.tsx，顶栏 + 移动抽屉、无侧栏）
 │   └── src/{pages,components,layouts,test}
 ├── admin/                     # 管理端 React，Vite :5174（shadcn/ui + Tailwind v4，外壳 layouts/AdminLayout.tsx）
-│   └── src/{pages,components,components/ui,layouts,lib}
+│   └── src/{pages,components,components/ui,layouts,lib}   # components/ui 仅剩 chart/sheet/sidebar
 └── packages/shared/           # @animetracker/shared
-    └── src/{api,auth,components,hooks,store,types}
+    └── src/{api,auth,components,ui,lib,hooks,store,types}
 ```
 
 根 `frontend/package.json` 使用 npm workspaces；client/admin 通过 `file:../packages/shared` 依赖 shared。
@@ -66,6 +66,6 @@ frontend/
 
 - client 入口：`frontend/client/src/main.tsx`、`router.tsx`
 - admin 入口：`frontend/admin/src/main.tsx`、`router.tsx`
-- admin UI primitives：`frontend/admin/src/components/ui`
-- client UI primitives：`frontend/client/src/components/ui`
+- shared UI primitives（两端共用）：`frontend/packages/shared/src/ui`，导入路径 `@shared/ui/<name>`
+- admin 本地 UI 原语（单端依赖）：`frontend/admin/src/components/ui`，仅 `chart.tsx`、`sheet.tsx`、`sidebar.tsx`
 - shared 出口：`frontend/packages/shared/src/index.ts`

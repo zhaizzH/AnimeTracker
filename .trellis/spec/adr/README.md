@@ -25,6 +25,7 @@
 | [0019](./0019-email-via-resend-with-lockout-and-ratelimit.md) | 邮箱验证走 Resend，并同时配登录锁定与限流 |
 | [0020](./0020-raw-subject-snapshots-not-redistributed.md) | 数据来源限 Bangumi v0 官方 API，原始快照留存但不分发 |
 | [0021](./0021-shared-contract-visuals-vs-app-local-decorations.md) | 前端「契约性视觉」下沉 shared，装饰件与 `ui` 原语层各端自持 |
+| [0022](./0022-ui-primitives-hoisted-to-shared.md) | `ui` 原语上提 shared，两端只保留单端依赖的原语与装饰件（**取代 0021** 的「各端自持」一条） |
 
 ## 关于取舍
 
