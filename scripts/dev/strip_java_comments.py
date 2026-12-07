@@ -118,12 +118,18 @@ def balance_preserved(before: str, after: str) -> bool:
     return c[0] == c[1] and c[2] == c[3]
 
 
+SKIP_PARTS = {"target", "node_modules", ".git", "build"}
+
+
 def iter_files(paths: list[str]) -> list[pathlib.Path]:
     files: list[pathlib.Path] = []
     for raw in paths:
         p = pathlib.Path(raw)
         if p.is_dir():
-            files.extend(sorted(p.rglob("*.java")))
+            for f in sorted(p.rglob("*.java")):
+                if SKIP_PARTS & set(f.parts):
+                    continue
+                files.append(f)
         elif p.suffix == ".java":
             files.append(p)
     return files
