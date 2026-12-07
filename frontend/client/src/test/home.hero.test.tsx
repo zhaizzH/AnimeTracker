@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -25,27 +25,27 @@ vi.mock('@shared', async (importOriginal) => {
   };
 });
 
-const renderHome = async () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={qc}><MemoryRouter><Home /></MemoryRouter></QueryClientProvider>);
-  for (let i = 0; i < 30 && !document.querySelector('[data-testid="hero-slide"]'); i++) {
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-  }
-};
-
-// 新锚点：当前激活幻灯片的标题（替代旧 .od-hero__slide.is-active .od-hero__title）
 const activeTitle = () =>
   document.querySelector('[data-testid="hero-slide"][data-active="true"] [data-testid="hero-title"]')?.textContent;
 
+const advance = async (ms: number) => {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+};
+
 describe('Home hero 自动轮播', () => {
-  it('真实计时下按 1→2→3 连续切换', async () => {
-    await renderHome();
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('按 1→2→3 连续切换（假计时）', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      render(<QueryClientProvider client={qc}><MemoryRouter><Home /></MemoryRouter></QueryClientProvider>);
+    });
+    await advance(100);
     expect(activeTitle()).toBe('anime1');
-    await new Promise((r) => setTimeout(r, 5500));
-    await act(async () => {});
+    await advance(5500);
     expect(activeTitle()).toBe('anime2');
-    await new Promise((r) => setTimeout(r, 5000));
-    await act(async () => {});
+    await advance(5000);
     expect(activeTitle()).toBe('anime3');
   }, 20000);
 });
