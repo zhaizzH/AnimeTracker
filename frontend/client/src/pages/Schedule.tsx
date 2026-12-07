@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { subjectsApi } from '@shared';
 import { SubjectGrid } from '@/components/SubjectGrid';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@shared/ui/select';
 import { cn } from '@/lib/utils';
 
 const QUARTERS = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' } as const;

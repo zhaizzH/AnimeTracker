@@ -5,7 +5,7 @@ import { collectionsApi } from '@shared';
 import type { CollectionType } from '@shared';
 import { SubjectGrid } from '@/components/SubjectGrid';
 import { ProgressPreviewModal } from '@/components/ProgressPreviewModal';
-import { Button } from '@/components/ui/button';
+import { Button } from '@shared/ui/button';
 import { cn } from '@/lib/utils';
 
 const TABS: Array<{ key: string; label: string; type?: CollectionType }> = [

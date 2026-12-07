@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { TrashIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from 'lucide-react';
 import { AgentConversation, useClientAgentChat } from '@/components/AgentChat';
-import { Button } from '@/components/ui/button';
+import { Button } from '@shared/ui/button';
 import { cn } from '@/lib/utils';
 
 export default function Agent() {

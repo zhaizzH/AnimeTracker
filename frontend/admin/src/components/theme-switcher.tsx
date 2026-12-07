@@ -7,7 +7,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+} from '@shared/ui/dropdown-menu';
 import { useResolvedAdminTheme } from './theme-bridge';
 
 export function ThemeSwitcher() {

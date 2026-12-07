@@ -11,9 +11,9 @@ import {
   UserIcon,
 } from 'lucide-react';
 import { authApi, publishSessionAvailable, useAuthStore } from '@shared';
-import { Button } from '@/components/ui/button';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
-import { Label } from '@/components/ui/label';
+import { Button } from '@shared/ui/button';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@shared/ui/input-group';
+import { Label } from '@shared/ui/label';
 import { Logo, LogoIcon } from '@/components/logo';
 import { AuthDivider } from '@/components/auth-divider';
 import { FloatingPaths } from '@/components/floating-paths';

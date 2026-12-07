@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import { Input } from '@/components/ui/input';
+import { Button } from '@shared/ui/button';
+import { Separator } from '@shared/ui/separator';
+import { Input } from '@shared/ui/input';
 import { Logo } from '@/components/logo';
 import { NavUser } from '@/components/nav-user';
 import { MobileNav } from '@/components/mobile-nav';

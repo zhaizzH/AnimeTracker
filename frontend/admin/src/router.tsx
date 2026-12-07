@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { lazy, Suspense } from 'react';
-import { Skeleton } from './components/ui/skeleton';
+import { Skeleton } from '@shared/ui/skeleton';
 import { AdminLayout } from './layouts/AdminLayout';
 import { RequireAdmin } from './guards';
 import AdminLogin from './components/auth/auth-page';

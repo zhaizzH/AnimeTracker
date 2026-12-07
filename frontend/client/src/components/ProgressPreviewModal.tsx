@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { collectionsApi } from '@shared';
 import type { ExecuteResultVO, ProgressPreviewVO } from '@shared';
-import { Button } from '@/components/ui/button';
+import { Button } from '@shared/ui/button';
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog';
+} from '@shared/ui/dialog';
 
 interface Props { open: boolean; onClose: () => void }
 

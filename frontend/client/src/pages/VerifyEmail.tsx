@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { authApi, publishSessionAvailable, useAuthStore } from '@shared';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Button } from '@shared/ui/button';
+import { Input } from '@shared/ui/input';
 import { AuthShell, Field } from '@/components/auth/auth-shell';
 
 export default function VerifyEmail() {

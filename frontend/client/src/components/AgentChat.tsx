@@ -2,9 +2,9 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useR
 import { toast } from 'sonner';
 import { ChevronRightIcon } from 'lucide-react';
 import { agentApi, CONFLICT_COPY, type ChatMsg, type UiAction, useAgentChat, useConflictPanel } from '@shared';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Button } from '@shared/ui/button';
+import { Input } from '@shared/ui/input';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@shared/ui/collapsible';
 import { cn } from '@/lib/utils';
 import AgentMarkdown from './AgentMarkdown';
 import { useAgentNavigation } from './agentNavigation';

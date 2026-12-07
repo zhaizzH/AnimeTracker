@@ -4,9 +4,9 @@ import { SubjectCard, SUBJECT_COVER_TRANSITION_NAME, subjectsApi } from '@shared
 import { CollectionActions } from '@/components/CollectionActions';
 import { SubjectInfoCards } from '@/components/subject-info-cards';
 import { tagChipClass } from '@/components/TagChip';
-import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Badge } from '@shared/ui/badge';
+import { Skeleton } from '@shared/ui/skeleton';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@shared/ui/table';
 
 const EP_STATUS_LABEL: Record<string, string> = { Air: '已播出', Today: '今日', NA: '未播出' };
 

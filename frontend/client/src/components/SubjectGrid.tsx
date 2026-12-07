@@ -1,7 +1,7 @@
 import { SubjectCard } from '@shared';
 import type { SubjectListItem } from '@shared';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Button } from '@/components/ui/button';
+import { Skeleton } from '@shared/ui/skeleton';
+import { Button } from '@shared/ui/button';
 import { useSubjectCardTransition } from '@/hooks/use-subject-card-transition';
 
 interface Props {

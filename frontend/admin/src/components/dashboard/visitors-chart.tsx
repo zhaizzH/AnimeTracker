@@ -4,14 +4,14 @@ import { useId } from 'react';
 import { Area, AreaChart, CartesianGrid, XAxis } from 'recharts';
 import type { TrendPointVO } from '@shared';
 import { formatChartAxisTick, formatChartTooltipDate } from '@/lib/formater';
-import { Button } from '@/components/ui/button';
+import { Button } from '@shared/ui/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@/components/ui/card';
+} from '@shared/ui/card';
 import {
   ChartContainer,
   ChartLegend,

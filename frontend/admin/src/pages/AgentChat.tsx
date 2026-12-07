@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { adminAgentApi, CONFLICT_COPY, useAgentChat, useConflictPanel, type ChatMsg } from '@shared';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Button } from '@shared/ui/button';
+import { Input } from '@shared/ui/input';
 import { toastWarning } from '@/lib/toast';
 
 function ThinkingCollapse({ text, streaming }: { text: string; streaming: boolean }) {

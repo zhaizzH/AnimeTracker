@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { GithubIcon } from '@/components/icons/github-icon';
 import { Logo } from '@/components/logo';
-import { Button } from '@/components/ui/button';
+import { Button } from '@shared/ui/button';
 
 // 取自 @efferd/footer-1（https://efferd.com/r/new-york/footer-1.json），保留「Logo + 图标位 / 版权行」
 // 骨架，已去除上游 nav 段（与顶栏公开项重复）、署名外链与 href="#" 死链，版权改为 AnimeTracker。

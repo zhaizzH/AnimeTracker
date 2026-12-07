@@ -1,5 +1,5 @@
 import { AppHeader } from '@/components/app-header';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { TooltipProvider } from '@shared/ui/tooltip';
 import { AppPathContext, ShellUserContext, type ShellUser } from '@/components/app-shared';
 
 /**

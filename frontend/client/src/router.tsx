@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { lazy, Suspense } from 'react';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Skeleton } from '@shared/ui/skeleton';
 import { ClientLayout } from './layouts/ClientLayout';
 import { RequireAuth, PublicOnly } from './guards';
 

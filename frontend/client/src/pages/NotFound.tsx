@@ -1,13 +1,13 @@
 import { Compass, Home } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
+import { Button } from '@shared/ui/button';
 import {
   Empty,
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
-} from '@/components/ui/empty';
+} from '@shared/ui/empty';
 
 /**
  * 404 页。挂在两处：ClientLayout 内（保留侧栏/顶栏外壳）与 AuthShell 内（未登录时进入），

@@ -5,10 +5,10 @@ import { SearchIcon, XIcon } from 'lucide-react';
 import { subjectsApi, tagsApi } from '@shared';
 import { TagChip } from '@/components/TagChip';
 import { SubjectGrid } from '@/components/SubjectGrid';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Button } from '@shared/ui/button';
+import { Input } from '@shared/ui/input';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@shared/ui/input-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@shared/ui/select';
 
 const SORTS = [
   { value: 'score', label: '评分' },

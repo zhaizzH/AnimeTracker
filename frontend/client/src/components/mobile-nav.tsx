@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
+import { Button } from '@shared/ui/button';
 import { Portal, PortalBackdrop } from '@/components/portal';
 import { memberNavItems, publicNavItems, useShellUser } from '@/components/app-shared';
 import { authApi, completeLogout } from '@shared';

@@ -6,7 +6,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@/components/ui/card';
+} from '@shared/ui/card';
 import { CardStateGate, type CardState } from './card-state';
 
 export function WebVitals({

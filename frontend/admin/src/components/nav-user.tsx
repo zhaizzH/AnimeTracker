@@ -1,6 +1,6 @@
 import { LogOut, UserRound } from 'lucide-react';
 import { useAuthStore } from '@shared';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback } from '@shared/ui/avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,7 +8,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+} from '@shared/ui/dropdown-menu';
 
 interface NavUserProps {
   isLoggingOut: boolean;
