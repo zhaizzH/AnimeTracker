@@ -13,31 +13,18 @@ import top.zhaizz.pojo.vo.subject.EpisodeVO;
 
 import java.util.List;
 
-/**
- * 剧集服务实现
- */
 @Service
 public class EpisodeServiceImpl implements EpisodeService {
-    /**
-     * 分集数据 Mapper
-     */
+
     private final EpisodeMapper episodeMapper;
-    /**
-     * 条目数据 Mapper
-     */
+
     private final SubjectMapper subjectMapper;
 
-    /**
-     * 注入分集与条目数据 Mapper
-     * @param episodeMapper 提供分集查询的 Mapper，由 Spring 容器提供
-     * @param subjectMapper 用于校验条目存在的 Mapper，由 Spring 容器提供
-     */
     public EpisodeServiceImpl(final EpisodeMapper episodeMapper, final SubjectMapper subjectMapper) {
         this.episodeMapper = episodeMapper;
         this.subjectMapper = subjectMapper;
     }
 
-    /** {@inheritDoc} */
     @Override
     public List<EpisodeVO> getEpisodesBySubjectId(Long subjectId) {
         if (subjectMapper.selectById(subjectId) == null) {

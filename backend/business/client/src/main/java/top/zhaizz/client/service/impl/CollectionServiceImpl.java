@@ -29,31 +29,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/**
- * 收藏服务实现
- */
 @Service
 public class CollectionServiceImpl implements CollectionService {
-    /**
-     * 收藏数据 Mapper
-     */
+
     private final CollectionMapper collectionMapper;
-    /**
-     * 条目数据 Mapper
-     */
+
     private final SubjectMapper subjectMapper;
 
-    /**
-     * 注入收藏与条目数据 Mapper
-     * @param collectionMapper 提供收藏记录读写与分页的 Mapper，由 Spring 容器提供
-     * @param subjectMapper 用于校验条目存在的 Mapper，由 Spring 容器提供
-     */
     public CollectionServiceImpl(final CollectionMapper collectionMapper, final SubjectMapper subjectMapper) {
         this.collectionMapper = collectionMapper;
         this.subjectMapper = subjectMapper;
     }
 
-    /** {@inheritDoc} */
     @Override
     public PageResult<UserCollectionVO> listCollections(Long userId, CollectionQueryDTO request) {
         Page<UserCollectionSubjectVO> mpPage = collectionMapper.selectCollectionPage(
@@ -67,7 +54,6 @@ public class CollectionServiceImpl implements CollectionService {
         );
     }
 
-    /** {@inheritDoc} */
     @Override
     public Map<Integer, Long> listCounts(Long userId) {
         QueryWrapper<UserCollection> qw = new QueryWrapper<>();
@@ -80,7 +66,6 @@ public class CollectionServiceImpl implements CollectionService {
         return counts;
     }
 
-    /** {@inheritDoc} */
     @Override
     public UserCollectionVO getCollection(Long userId, Long subjectId) {
         UserCollection collection = findCollection(userId, subjectId);
@@ -89,7 +74,6 @@ public class CollectionServiceImpl implements CollectionService {
         return CollectionConverter.toSimpleVO(collection);
     }
 
-    /** {@inheritDoc} */
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public WishlistAddResultVO addToWishlistIfAbsent(Long userId, Long subjectId) {
@@ -110,7 +94,7 @@ public class CollectionServiceImpl implements CollectionService {
         try {
             collectionMapper.insert(entity);
         } catch (DuplicateKeyException e) {
-            // (user_id, subject_id) 唯一约束兜底并发竞态：重读并返回已收藏，不覆盖
+
             UserCollection raced = findCollection(userId, subjectId);
             if (raced != null) return WishlistAddResultVO.alreadyCollected(raced.getType());
             throw e;
@@ -118,7 +102,6 @@ public class CollectionServiceImpl implements CollectionService {
         return WishlistAddResultVO.added();
     }
 
-    /** {@inheritDoc} */
     @Override
     @Transactional
     public void saveOrUpdate(Long userId, Long subjectId, CollectionUpdateDTO request) {
@@ -131,7 +114,6 @@ public class CollectionServiceImpl implements CollectionService {
                         .eq(UserCollection::getUserId, userId)
                         .eq(UserCollection::getSubjectId, subjectId));
 
-        // 仅当完全无变化的重复提交（同类型且评分/进度均未改动）才视为冲突返回 409；修改评分、进度或换类型都是合法更新
         if (existing != null
                 && Objects.equals(existing.getType(), request.getType())
                 && (request.getRate() == null || Objects.equals(existing.getRate(), request.getRate()))
@@ -158,7 +140,6 @@ public class CollectionServiceImpl implements CollectionService {
         }
     }
 
-    /** {@inheritDoc} */
     @Override
     public void deleteCollection(Long userId, Long subjectId) {
         int affected = collectionMapper.delete(
@@ -170,7 +151,6 @@ public class CollectionServiceImpl implements CollectionService {
         }
     }
 
-    /** {@inheritDoc} */
     @Override
     public void updateEpStatus(Long userId, Long subjectId, Integer epStatus) {
         UserCollection collection = collectionMapper.selectOne(
@@ -185,7 +165,6 @@ public class CollectionServiceImpl implements CollectionService {
         collectionMapper.updateById(collection);
     }
 
-    /** {@inheritDoc} */
     @Override
     public PageResult<UserCollectionVO> listSchedule(Long userId, ScheduleQueryDTO request) {
         int year = request.getYear() != null ? request.getYear() : SeasonUtil.getCurrentYear();
@@ -203,14 +182,6 @@ public class CollectionServiceImpl implements CollectionService {
         );
     }
 
-
-    /**
-     * 查询用户与条目对应的收藏记录
-     *
-     * @param userId 用户 ID
-     * @param subjectId 条目 ID
-     * @return 收藏记录；不存在时返回 {@code null}
-     */
     private UserCollection findCollection(Long userId, Long subjectId) {
         return collectionMapper.selectOne(
                 new LambdaQueryWrapper<UserCollection>()

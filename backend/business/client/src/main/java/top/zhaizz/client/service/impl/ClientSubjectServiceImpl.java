@@ -45,44 +45,24 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * 番剧查询服务实现
- */
 @Service
 public class ClientSubjectServiceImpl implements ClientSubjectService {
-    /**
-     * 排序参数到列/字段的白名单
-     */
+
     private static final Map<String, SFunction<Subject, ?>> SORT_FIELDS = Map.of(
             "id", Subject::getId,
             "name", Subject::getName,
             "air_date", Subject::getAirDate,
             "rank", Subject::getRank,
             "collection_total", Subject::getCollectionTotal);
-    /**
-     * 条目数据 Mapper
-     */
+
     private final SubjectMapper subjectMapper;
-    /**
-     * 条目标签关系 Mapper
-     */
+
     private final SubjectTagMapper subjectTagMapper;
-    /**
-     * 条目关联关系 Mapper
-     */
+
     private final SubjectRelationMapper subjectRelationMapper;
-    /**
-     * 收藏数据 Mapper
-     */
+
     private final CollectionMapper collectionMapper;
 
-    /**
-     * 注入条目查询相关 Mapper
-     * @param subjectMapper 提供条目查询与分页的 Mapper，由 Spring 容器提供
-     * @param subjectTagMapper 提供条目标签关系查询的 Mapper，由 Spring 容器提供
-     * @param subjectRelationMapper 提供条目关联关系查询的 Mapper，由 Spring 容器提供
-     * @param collectionMapper 提供用户收藏查询的 Mapper，由 Spring 容器提供
-     */
     public ClientSubjectServiceImpl(final SubjectMapper subjectMapper, final SubjectTagMapper subjectTagMapper, final SubjectRelationMapper subjectRelationMapper, final CollectionMapper collectionMapper) {
         this.subjectMapper = subjectMapper;
         this.subjectTagMapper = subjectTagMapper;
@@ -90,13 +70,11 @@ public class ClientSubjectServiceImpl implements ClientSubjectService {
         this.collectionMapper = collectionMapper;
     }
 
-    /** {@inheritDoc} */
     @Override
     public List<Integer> listYears() {
         return subjectMapper.selectYears();
     }
 
-    /** {@inheritDoc} */
     @Override
     public PageResult<SubjectListVO> listSubjects(SubjectListQueryDTO request) {
         LambdaQueryWrapper<Subject> wrapper = new LambdaQueryWrapper<Subject>()
@@ -114,7 +92,6 @@ public class ClientSubjectServiceImpl implements ClientSubjectService {
         );
     }
 
-    /** {@inheritDoc} */
     @Override
     public SubjectDetailVO getSubjectDetail(Long id) {
         Subject subject = subjectMapper.selectById(id);
@@ -128,7 +105,6 @@ public class ClientSubjectServiceImpl implements ClientSubjectService {
 
         SubjectDetailVO detailVO = SubjectVoConverter.toSubjectDetailVO(subject, SubjectVoConverter.toTagVOList(tags));
 
-        // 组装关联条目（一次批量查询替代 N+1，保持顺序与 null 过滤语义）
         List<SubjectRelation> relations = subjectRelationMapper.selectList(
                 new LambdaQueryWrapper<SubjectRelation>().eq(SubjectRelation::getSubjectId, id)
         );
@@ -148,7 +124,6 @@ public class ClientSubjectServiceImpl implements ClientSubjectService {
         return detailVO;
     }
 
-    /** {@inheritDoc} */
     @Override
     public PageResult<SubjectListVO> searchSubjects(SubjectSearchQueryDTO request) {
         String keyword = (request.getQ() != null && !request.getQ().trim().isEmpty()) ? request.getQ().trim() : null;
@@ -170,15 +145,13 @@ public class ClientSubjectServiceImpl implements ClientSubjectService {
         );
     }
 
-    /** {@inheritDoc} */
     @Override
     public LexicalSearchResultVO lexicalSearch(LexicalSearchRequestDTO request) {
         SearchIndexReleaseRow release;
         try {
             release = subjectMapper.selectActiveSearchIndexRelease();
         } catch (DataAccessException ex) {
-            // 库表缺少 search_index_release 时必须按「词法索引不可用」fail closed，
-            // 绝不能把 500 的 SQL 细节透传给客户端。
+
             throw new BizException(ErrorType.SERVICE_UNAVAILABLE, "词法索引尚未迁移");
         }
         if (release == null || release.getIndexVersion() == null || release.getIndexVersion().isBlank()) {
@@ -210,7 +183,6 @@ public class ClientSubjectServiceImpl implements ClientSubjectService {
                 .build();
     }
 
-    /** {@inheritDoc} */
     @Override
     public PageResult<SubjectListVO> listBySeason(SeasonQueryDTO request) {
         LocalDate[] range = SeasonUtil.getSeasonRange(request.getYear(), request.getQuarter());
@@ -230,7 +202,6 @@ public class ClientSubjectServiceImpl implements ClientSubjectService {
         );
     }
 
-    /** {@inheritDoc} */
     @Override
     public PageResult<SubjectListVO> listSchedule(ScheduleQueryDTO request) {
         int year = request.getYear() != null ? request.getYear() : SeasonUtil.getCurrentYear();
@@ -258,7 +229,6 @@ public class ClientSubjectServiceImpl implements ClientSubjectService {
         );
     }
 
-    /** {@inheritDoc} */
     @Override
     public SubjectBatchResultVO batch(List<Long> subjectIds, boolean excludeCollected, Long userId) {
         List<Long> uniqueIds = new ArrayList<>(new LinkedHashSet<>(subjectIds));
@@ -284,33 +254,14 @@ public class ClientSubjectServiceImpl implements ClientSubjectService {
         return result;
     }
 
-
-    /**
-     * 将受控排序字段转换为 MyBatis-Plus 的实体字段引用
-     *
-     * @param sort 请求的排序字段
-     * @return 允许的实体字段引用；不支持的字段返回默认评分字段
-     */
     private SFunction<Subject, ?> buildSortField(String sort) {
         return SORT_FIELDS.getOrDefault(sort, Subject::getScore);
     }
 
-    /**
-     * 将受控排序字段转换为 SQL 白名单中的列名
-     *
-     * @param sort 请求的排序字段
-     * @return 安全的 SQL 列名
-     */
     private String buildSortFieldRaw(String sort) {
         return "s." + (SORT_FIELDS.containsKey(sort) ? sort : "score");
     }
 
-    /**
-     * 将排序方向限制为 SQL 白名单中的升序或降序
-     *
-     * @param order 请求的排序方向
-     * @return {@code asc} 或 {@code desc}
-     */
     private String buildOrderRaw(String order) {
         return "asc".equalsIgnoreCase(order) ? "asc" : "desc";
     }

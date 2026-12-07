@@ -15,31 +15,18 @@ import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-/**
- * 标签服务实现
- */
 @Service
 public class TagServiceImpl implements TagService {
-    /**
-     * 条目标签关系 Mapper
-     */
+
     private final SubjectTagMapper subjectTagMapper;
-    /**
-     * 条目数据 Mapper
-     */
+
     private final SubjectMapper subjectMapper;
 
-    /**
-     * 注入条目标签关系与条目数据 Mapper
-     * @param subjectTagMapper 提供标签计数与条目关联查询的 Mapper，由 Spring 容器提供
-     * @param subjectMapper 提供按标签筛选条目 ID 的 Mapper，由 Spring 容器提供
-     */
     public TagServiceImpl(final SubjectTagMapper subjectTagMapper, final SubjectMapper subjectMapper) {
         this.subjectTagMapper = subjectTagMapper;
         this.subjectMapper = subjectMapper;
     }
 
-    /** {@inheritDoc} */
     @Override
     public List<TagVO> listTags() {
         return subjectTagMapper.selectTagCountList().stream()
@@ -47,7 +34,6 @@ public class TagServiceImpl implements TagService {
                 .collect(Collectors.toList());
     }
 
-    /** {@inheritDoc} */
     @Override
     public PageResult<SubjectListVO> listSubjectsByTag(String tagName, int page, int size) {
         List<Long> subjectIds = subjectMapper.findSubjectIdsByTag(tagName);

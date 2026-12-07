@@ -13,21 +13,10 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * 特征化 {@code ProgressPreviewSnapshot} 迁移后的 Jackson 往返契约
- *
- * <p>该快照由 {@code ProgressPreviewStore} 序列化后写入 Redis 并读回，因此迁移前后
- * 属性名、可空字段与 {@code @Builder.Default} 列表字段的读写必须保持一致
- */
 class ProgressPreviewSnapshotJsonTest {
 
-    /** 快照序列化使用与运行时一致的 Jackson 时间模块 */
     private static final ObjectMapper MAPPER = JsonMapper.builder().addModule(new JavaTimeModule()).build();
 
-    /**
-     * 验证 Jackson 往返后全部属性取回一致，包括时间与嵌套条目列表
-     * @throws Exception 序列化或反序列化失败
-     */
     @Test
     void roundTripsThroughJackson() throws Exception {
         CollectionProgressItemVO item = CollectionProgressItemVO.builder()
@@ -66,10 +55,6 @@ class ProgressPreviewSnapshotJsonTest {
         assertThat(restored.getItems().get(0).getTargetEpStatus()).isEqualTo(6);
     }
 
-    /**
-     * 验证未提供条目列表的构建结果序列化后仍可读回，默认空列表不产生空指针
-     * @throws Exception 序列化或反序列化失败
-     */
     @Test
     void roundTripsDefaultEmptyItems() throws Exception {
         ProgressPreviewSnapshot snapshot = ProgressPreviewSnapshot.builder()
@@ -84,10 +69,6 @@ class ProgressPreviewSnapshotJsonTest {
         assertThat(restored.getItems()).isEmpty();
     }
 
-    /**
-     * 验证执行结果字段随快照往返，完成后幂等重放可还原执行结果
-     * @throws Exception 序列化或反序列化失败
-     */
     @Test
     void roundTripsExecutionResult() throws Exception {
         var execution = top.zhaizz.pojo.vo.collection.CollectionProgressExecutionVO.builder()
